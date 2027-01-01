@@ -6287,6 +6287,7 @@ selectedMeshes.onAdd = (mesh) => buildBatching.releaseNow(mesh);
 const buildArrival = createBuildArrival({ parent: landletElevationGroup, anchor: () => ({ x: controls.target.x, y: controls.target.y }) });
 const buildLod = createBuildLod({ camera, target: controls.target, arrival: buildArrival, getMeshes: () => productMeshes, isSelected: (mesh) => selectedMeshes.has(mesh), onTicked: (objects) => buildBatching.sync(objects) });
 window.__testBuildBatchCounts = () => buildBatching.counts();
+window.__testBuildBatchQuietSyncs = () => buildBatching.quietSyncs; // #6096: syncs that returned at once, nothing having changed
 window.__testBuildFadesInFlight = () => buildBatching.fadesInFlight; // e2e (#4115): version dissolves running now
 window.__testBuildFadesStarted = () => buildBatching.fadesStarted; // e2e (#4115): how many have started
 window.__testBuildWaitingGroups = () => buildBatching.waitingGroups; // e2e (#4235): a change is waiting for room

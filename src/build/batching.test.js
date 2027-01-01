@@ -708,3 +708,159 @@ describe('Build batching sync on a tick where nothing changed (#6096)', () => {
     expect(objects[2].userData.model.visible).toBe(true);
   });
 });
+
+// #6096, second part: a pass on which nothing the sync reads has changed returns before doing any of its work. Each
+// of these changes one thing only and checks that the next sync was a full one and did what a full one does.
+describe('Build batching: a quiet pass is skipped, and everything a sync depends on ends the quiet (#6096)', () => {
+  const instanced = (scene) => scene.children.filter((child) => child.isInstancedMesh);
+
+  it('skips every pass after the first while nothing changes, and does not read a world matrix to find that out', () => {
+    const { scene, batching, objects } = setup(8);
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(0);
+    const meshes = instanced(scene);
+    let worked = 0;
+    for (const object of objects) {
+      const real = object.updateWorldMatrix.bind(object);
+      object.updateWorldMatrix = (...args) => { worked += 1; return real(...args); };
+    }
+    for (let pass = 0; pass < 5; pass++) batching.sync(objects);
+    expect(batching.quietSyncs).toBe(5);
+    expect(worked).toBe(0);
+    expect(instanced(scene)).toEqual(meshes);
+    expect(batching.counts()).toEqual({ groups: 1, items: 8, drawCalls: 1 });
+  });
+
+  it.each([
+    ['a move', (objects) => { objects[3].position.x += 0.25; }],
+    ['a turn', (objects) => { objects[3].rotation.z = 0.5; }],
+    ['a change of size', (objects) => { objects[3].scale.set(2, 2, 2); }],
+  ])('follows %s made without touching the world matrix', (_name, change) => {
+    const { scene, batching, objects } = setup(8);
+    batching.sync(objects);
+    batching.sync(objects);
+    const before = instanced(scene)[0];
+    change(objects);
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(1);
+    const mesh = instanced(scene)[0];
+    expect(mesh).not.toBe(before);
+    const drawn = new THREE.Matrix4();
+    mesh.getMatrixAt(3, drawn);
+    objects[3].updateMatrixWorld(true);
+    expect(drawn.elements.map((value) => Math.fround(value))).toEqual(objects[3].matrixWorld.elements.map((value) => Math.fround(value)));
+  });
+
+  it('follows the parent being moved under items that did not move themselves', () => {
+    const scene = new THREE.Scene();
+    const parent = new THREE.Group();
+    scene.add(parent);
+    const batching = createBuildBatching({ scene, isSelected: () => false });
+    const objects = Array.from({ length: 8 }, (_, index) => item(`i${index}`, index * 2));
+    objects.forEach((object) => parent.add(object));
+    scene.updateMatrixWorld(true);
+    batching.sync(objects);
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(1);
+    parent.position.y = 3;
+    scene.updateMatrixWorld(true);
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(1);
+    const drawn = new THREE.Matrix4();
+    instanced(scene)[0].getMatrixAt(0, drawn);
+    expect(new THREE.Vector3().setFromMatrixPosition(drawn).y).toBeCloseTo(3);
+  });
+
+  it('follows the list: an item taken out, one put in, and two that changed places', () => {
+    const { scene, batching, objects } = setup(8);
+    batching.sync(objects);
+    batching.sync(objects);
+    const shorter = objects.slice(0, 7);
+    batching.sync(shorter);
+    expect(batching.counts().items).toBe(7); // (an item taken out of the world is given its own copy back by releaseNow, not by the sync)
+    const extra = item('extra', 15);
+    scene.add(extra);
+    const replaced = [...shorter.slice(0, 6), extra]; // the same length as the pass before, another item in the last place
+    batching.sync(replaced);
+    expect(batching.counts().items).toBe(7);
+    expect(extra.userData.model.visible).toBe(false);
+    expect(extra.userData.batchRoot).toBe(extra.userData.model);
+    const swapped = [replaced[1], replaced[0], ...replaced.slice(2)];
+    const quietBefore = batching.quietSyncs;
+    batching.sync(swapped);
+    expect(batching.quietSyncs).toBe(quietBefore);
+  });
+
+  it('follows a change of version, and hides again an own copy that something showed', () => {
+    const { batching, objects } = setup(8, { withMid: true });
+    batching.sync(objects);
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(1);
+    objects[2].userData.model.visible = true; // shown by something else while its batch still draws it
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(1);
+    expect(objects[2].userData.model.visible).toBe(false);
+    for (const object of objects) {
+      object.userData.lodShown = 'mid';
+      object.userData.model.visible = false;
+      object.userData.lodTiers.mid.visible = true;
+    }
+    batching.sync(objects);
+    batching.finishAll();
+    batching.sync(objects);
+    for (const object of objects) expect(object.userData.batchRoot).toBe(object.userData.lodTiers.mid);
+  });
+
+  it('follows an item being held back, let in, selected and let go', () => {
+    const { selected, batching, objects } = setup(8);
+    batching.sync(objects);
+    batching.sync(objects);
+    objects[1].userData.lodHeld = true;
+    batching.sync(objects);
+    expect(batching.counts().items).toBe(7);
+    batching.sync(objects);
+    objects[1].userData.lodHeld = false;
+    batching.sync(objects);
+    expect(batching.counts().items).toBe(8);
+    batching.sync(objects);
+    selected.add(objects[4]);
+    batching.sync(objects);
+    expect(batching.counts().items).toBe(7);
+    expect(objects[4].userData.model.visible).toBe(true);
+    batching.sync(objects);
+    selected.delete(objects[4]);
+    batching.sync(objects);
+    expect(batching.counts().items).toBe(8);
+    expect(objects[4].userData.model.visible).toBe(false);
+  });
+
+  it('does not skip after an item was released, after switching off and on, or while a fade runs', () => {
+    const { batching, objects } = setup(8, { withMid: true });
+    batching.sync(objects);
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(1);
+    batching.releaseNow(objects[0]);
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(1);
+    expect(objects[0].userData.model.visible).toBe(false); // batched again: it is not selected
+    batching.setEnabled(false);
+    batching.sync(objects);
+    expect(batching.counts().items).toBe(0);
+    batching.sync(objects);
+    batching.setEnabled(true);
+    batching.sync(objects);
+    expect(batching.counts().items).toBe(8);
+    const quiet = batching.quietSyncs;
+    for (const object of objects) {
+      object.userData.lodShown = 'mid';
+      object.userData.model.visible = false;
+      object.userData.lodTiers.mid.visible = true;
+    }
+    batching.sync(objects); // a fade starts
+    if (batching.fadesInFlight > 0) {
+      batching.sync(objects);
+      batching.sync(objects);
+      expect(batching.quietSyncs).toBe(quiet);
+    }
+  });
+});
