@@ -11,6 +11,14 @@ describe('selectionStops', () => {
   });
 });
 
+describe('selectionStops with batched items (#6102)', () => {
+  it('keeps an item a batch draws, which is hidden only for the renderer, and still skips one hidden for a trim preview', () => {
+    const batched = { ...mesh('b', null, false), restsInBatch: true };
+    const stops = selectionStops([mesh('a'), batched, mesh('t', null, false)]);
+    expect(stops.map((s) => s.key)).toEqual(['a', 'b']);
+  });
+});
+
 describe('stepIndex', () => {
   const stops = selectionStops([mesh('a'), mesh('b'), mesh('c')]);
   it('starts at the first going forward and the last going back', () => {
