@@ -73,10 +73,22 @@ function partsOf(object, root) {
   return parts;
 }
 
-function sameMatrices(a, b) {
-  if (!a || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+// #6096: does each member's world matrix still equal the one stored for it? The stored array is float32, so a member's
+// float64 elements are rounded the same way before the compare (what Matrix4.toArray into a Float32Array did), and a tick
+// on which nothing moved builds no array at all.
+function sameWorld(members, stored) {
+  if (!stored || stored.length !== members.length * 16) return false;
+  for (let i = 0, at = 0; i < members.length; i++) {
+    const e = members[i].matrixWorld.elements;
+    for (let j = 0; j < 16; j++, at++) if (Math.fround(e[j]) !== stored[at]) return false;
+  }
   return true;
+}
+
+function worldArray(members) {
+  const matrices = new Float32Array(members.length * 16);
+  members.forEach((member, index) => member.matrixWorld.toArray(matrices, index * 16));
+  return matrices;
 }
 
 function eligible(object, isSelected) {
@@ -118,7 +130,10 @@ export function createBuildBatching({
 }) {
   // key -> { members: Object3D[], roots: Object3D[], matrices: Float32Array, meshes: InstancedMesh[] }
   const groups = new Map();
-  const slots = new Map(); // item -> { group, index }, rewritten by every sync
+  const slots = new Map(); // item -> { group, index }, rewritten by a sync that made, replaced or removed a group
+  // #6096: the text of each item's batch key and group key, kept while what they are made of is unchanged (a brick's
+  // template, crop, scale, flags, version and ground square change rarely; the sync runs four times a second).
+  const keyCache = new WeakMap(); // item -> { template, crop, scale, sign, calendar, key, shown, cx, cy, full }
   let fadesStarted = 0;
   // #4235: changes that wait for room. key of the NEW group -> { members, roots, matrices, epoch, cohorts, old, since }:
   // what was tried last and not admitted. While the room has not changed (no fade ended, the same number running) and
@@ -211,13 +226,26 @@ export function createBuildBatching({
       for (const object of objects) {
         if (!eligible(object, isSelected)) continue;
         const data = object.userData;
-        const key = batchKey({ crop: data.crop, scale: data.scale, isCommunitySign: data.isCommunitySign, isCommunityCalendar: data.isCommunityCalendar }, data.template);
-        if (key === null) continue;
+        const shown = data.lodShown ?? TIER_FULL;
         const e = object.matrixWorld.elements;
-        const cell = `${Math.floor(e[12] / BATCH_CELL_M)},${Math.floor(e[13] / BATCH_CELL_M)}`;
-        const full = `${key}|${data.lodShown ?? TIER_FULL}|${cell}`;
-        if (!wanted.has(full)) wanted.set(full, []);
-        wanted.get(full).push(object);
+        const cx = Math.floor(e[12] / BATCH_CELL_M);
+        const cy = Math.floor(e[13] / BATCH_CELL_M);
+        let seen = keyCache.get(object);
+        if (!seen || seen.template !== data.template || seen.crop !== data.crop || seen.scale !== data.scale
+          || seen.sign !== data.isCommunitySign || seen.calendar !== data.isCommunityCalendar) {
+          const key = batchKey({ crop: data.crop, scale: data.scale, isCommunitySign: data.isCommunitySign, isCommunityCalendar: data.isCommunityCalendar }, data.template);
+          seen = { template: data.template, crop: data.crop, scale: data.scale, sign: data.isCommunitySign, calendar: data.isCommunityCalendar, key, shown: null, cx: null, cy: null, full: null };
+          keyCache.set(object, seen);
+        }
+        if (seen.key === null) continue;
+        if (seen.full === null || seen.shown !== shown || seen.cx !== cx || seen.cy !== cy) {
+          seen.shown = shown; seen.cx = cx; seen.cy = cy;
+          seen.full = `${seen.key}|${shown}|${cx},${cy}`;
+        }
+        const full = seen.full;
+        let list = wanted.get(full);
+        if (!list) { list = []; wanted.set(full, list); }
+        list.push(object);
       }
     }
     const kept = new Set();
@@ -228,15 +256,13 @@ export function createBuildBatching({
       // #6094: only each member's own world matrix is read below. This used to work out every member's whole tree
       // (its model and both cheaper versions, 21 objects for a brick) on every sync, four times a second.
       for (const member of members) member.updateWorldMatrix(false, false);
-      const matrices = new Float32Array(members.length * 16);
-      members.forEach((member, index) => member.matrixWorld.toArray(matrices, index * 16));
       const roots = members.map(shownRoot);
       const attempt = waiting.get(key);
       if (attempt && attempt.epoch === roomEpoch && attempt.cohorts === cohorts.size
         && clock() - attempt.since <= maxWaitMs
         && attempt.members.length === members.length
         && attempt.members.every((member, index) => member === members[index] && attempt.roots[index] === roots[index])
-        && sameMatrices(attempt.matrices, matrices)
+        && sameWorld(members, attempt.matrices)
         && attempt.old.every((was) => groups.get(was.key) === was)) {
         // Still waiting, nothing changed: the old groups keep drawing, nothing is built.
         nextWaiting.set(key, attempt);
@@ -250,8 +276,9 @@ export function createBuildBatching({
       const old = groups.get(key);
       const unchanged = old && old.members.length === members.length
         && old.members.every((member, index) => member === members[index] && old.roots[index] === roots[index])
-        && sameMatrices(old.matrices, matrices);
+        && sameWorld(members, old.matrices);
       if (!unchanged) {
+        const matrices = worldArray(members);
         if (old) leaving.push(old);
         const parts = partsOf(members[0], roots[0]);
         const meshes = parts.map((part) => {
@@ -285,13 +312,16 @@ export function createBuildBatching({
     }
     startFade(before, leaving, created);
     waiting = nextWaiting;
-    const batched = new Set();
-    slots.clear();
-    for (const group of groups.values()) {
-      group.members.forEach((member, index) => { batched.add(member); slots.set(member, { group, index }); });
+    // #6096: the groups are the same groups when this sync made none, replaced none and removed none, so the map of where
+    // each item is drawn is the same too: a tick on which nothing changed does not fill it again.
+    if (created.length > 0 || leaving.length > 0 || slots.size === 0) {
+      slots.clear();
+      for (const group of groups.values()) {
+        group.members.forEach((member, index) => { slots.set(member, { group, index }); });
+      }
     }
     for (const object of objects) {
-      if (object.userData.batchRoot && !batched.has(object)) unhide(object);
+      if (object.userData.batchRoot && !slots.has(object)) unhide(object);
     }
   }
 

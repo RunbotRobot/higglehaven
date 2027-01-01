@@ -656,3 +656,55 @@ describe('Build batching: what the bounds cannot take yet waits (#4235)', () => 
     expect(w.batching.waitingGroups).toBe(false);
   });
 });
+
+// #6096: the sync keeps each item's key text and the map of where each item is drawn between ticks; these check that
+// what they keep never outlives what they were made from.
+describe('Build batching sync on a tick where nothing changed (#6096)', () => {
+  it('keeps the same instanced meshes and the same slots when nothing moved', () => {
+    const { scene, batching, objects } = setup(8);
+    batching.sync(objects);
+    const meshes = scene.children.filter((child) => child.isInstancedMesh);
+    batching.sync(objects);
+    batching.sync(objects);
+    expect(scene.children.filter((child) => child.isInstancedMesh)).toEqual(meshes);
+    expect(batching.counts()).toEqual({ groups: 1, items: 8, drawCalls: 1 });
+  });
+
+  it('rebuilds the group when one item moves, and when it crosses into another ground square', () => {
+    const { scene, batching, objects } = setup(8); // x 0..14: one 16 m square
+    batching.sync(objects);
+    const first = scene.children.find((child) => child.isInstancedMesh);
+    objects[3].position.x += 0.5;
+    objects[3].updateMatrixWorld(true);
+    batching.sync(objects);
+    const second = scene.children.find((child) => child.isInstancedMesh);
+    expect(second).not.toBe(first);
+    expect(batching.counts().items).toBe(8);
+    objects[7].position.x = 40; // another square: the key text made for it must not be the old one
+    objects[7].updateMatrixWorld(true);
+    batching.sync(objects);
+    expect(batching.counts()).toEqual({ groups: 1, items: 7, drawCalls: 1 });
+    expect(objects[7].userData.model.visible).toBe(true);
+  });
+
+  it('follows a change of scale, and lets an item go when it becomes a community sign', () => {
+    const { batching, objects } = setup(8);
+    batching.sync(objects);
+    for (const object of objects.slice(0, 4)) object.userData.scale = 2;
+    batching.sync(objects);
+    expect(batching.counts().groups).toBe(2);
+    for (const object of objects.slice(0, 4)) object.userData.isCommunitySign = true;
+    batching.sync(objects);
+    expect(batching.counts()).toEqual({ groups: 1, items: 4, drawCalls: 1 });
+    for (const object of objects.slice(0, 4)) expect(object.userData.model.visible).toBe(true);
+  });
+
+  it('lets an item go the moment it is selected, with no other change', () => {
+    const { selected, batching, objects } = setup(8);
+    batching.sync(objects);
+    selected.add(objects[2]);
+    batching.sync(objects);
+    expect(batching.counts().items).toBe(7);
+    expect(objects[2].userData.model.visible).toBe(true);
+  });
+});
