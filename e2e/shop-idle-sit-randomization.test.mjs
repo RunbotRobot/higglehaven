@@ -188,12 +188,23 @@ try {
       window.__testTeleportShopAvatar(x, y, 0);
       window.__testForceShopProximityCheck();
     }, [AVATAR_X, AVATAR_Y]);
+    // #6100: the pose is read in the same page task that picks the target. It used to be read in a round trip of its own
+    // after this wait had noticed the target (polled every 250 ms), with real frames moving the settle clock on in between,
+    // so on a loaded runner all six readings could land after their 0.2 to 0.8 s settle windows and the "held at 0" check
+    // failed with nothing wrong. The clock is stepped 0.1 s at a time (the advance's own step) and stops at the pick.
     await page.waitForFunction(() => {
-      if (window.__testShopIdleInteractionTarget()?.kind === 'sit') return true;
-      window.__testAdvanceShopIdle(3.05);
-      return false;
+      const picked = () => window.__testShopIdleInteractionTarget()?.kind === 'sit';
+      if (picked()) {
+        // Picked by a real frame between two polls: the pose as it stands now (its settle clock may have moved on).
+        window.__sitPoseAtPick = window.__testShopSitPose();
+        return true;
+      }
+      for (let step = 0; step < 31 && !picked(); step += 1) window.__testAdvanceShopIdle(0.1);
+      if (!picked()) return false; // #3053: a late frame with the old input reset the episode; the next poll runs it again
+      window.__sitPoseAtPick = window.__testShopSitPose();
+      return true;
     }, null, { timeout: 30000, polling: 250 });
-    const rightAfterSelection = await page.evaluate(() => window.__testShopSitPose());
+    const rightAfterSelection = await page.evaluate(() => window.__sitPoseAtPick);
     settleDelays.add(Math.round(rightAfterSelection.settleDelayS * 1000)); // ms, so float noise doesn't fracture the set
     if (rightAfterSelection.settleElapsedS < rightAfterSelection.settleDelayS && rightAfterSelection.blend === 0) {
       sawBlendHeldAtZeroDuringSettle = true;

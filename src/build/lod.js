@@ -38,6 +38,8 @@ export const BUILD_LOD_INTERVAL_MS = 250;
 export const BUILD_SETS_SLICE_MS = 2; // #4189: the part of a tick the sets' discovery may use
 export const BUILD_LOD_SLICE_MS = 4; // the part of a frame one tick's attaching and flipping may use
 export const BUILD_ATTACH_REORDER_M = 1; // #6098: how far the point looked at moves before the attach queue is put in order again
+export const BUILD_ATTACH_WAIT_SHARE = 0.1; // #6098: the share of its wait a drain of the attach queue may use, when it had to wait for its turn
+export const BUILD_ATTACH_SLICE_MAX_MS = 32; // and the most one drain may take however long it waited (two frames at 60 a second)
 // #4003: items whose versions have not attached yet are drawn from their full model, so on a heavy
 // lándlet the way in drew up to 8.4 million triangles in a frame. Those beyond this many triangles
 // (nearest first, and an item already drawn stays drawn) wait, undrawn, until their versions attach
@@ -134,6 +136,8 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
   const attachQueue = createAttachQueue({
     distanceOf: (object) => object.userData.lodDistM,
     sliceMs: BUILD_LOD_SLICE_MS,
+    waitShare: BUILD_ATTACH_WAIT_SHARE,
+    maxSliceMs: BUILD_ATTACH_SLICE_MAX_MS,
     attach(object) {
       const scenes = object.userData.lodScenes;
       object.userData.lodScenes = undefined;

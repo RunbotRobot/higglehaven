@@ -10,11 +10,20 @@
 // distances moved), from distances read once each; the nearest is taken off the end; the slice's clock
 // starts after the ordering; and every drain attaches at least one, so no drain is all overhead.
 //
+// A drain that had to wait for its turn may go on longer (#6098, second slice). The queue drains on its own timers, and
+// where the main thread is busy between them (on the fleet's lándlet under software GL a frame of 5,000 full bricks took
+// 0.6 to 4 s) a fixed few milliseconds a turn left the versions minutes away, while those versions are what makes the
+// frames cheap. So a drain may use waitShare of the time the queue has waited since the last drain ended, never less
+// than sliceMs and never more than maxSliceMs: nothing changes where turns come quickly, and where they come once in
+// half a second the cost is a bounded tenth on top of a wait that is already there. The first drain after the queue was
+// empty has waited for nothing and gets the plain slice, so a burst arriving on a quiet page is not one long task.
+//
 // distanceOf(object): metres from the point looked at (undefined counts as farthest).
 // attach(object): attaches one product's versions. sliceMs: how long one drain may go on attaching.
-export function createAttachQueue({ distanceOf, attach, sliceMs, now = () => performance.now() }) {
+export function createAttachQueue({ distanceOf, attach, sliceMs, waitShare = 0, maxSliceMs = sliceMs, now = () => performance.now() }) {
   let queue = []; // farthest first once ordered
   let ordered = true;
+  let waitingSinceMs = null; // when the last drain ended with products still waiting
 
   function order() {
     const count = queue.length;
@@ -43,9 +52,11 @@ export function createAttachQueue({ distanceOf, attach, sliceMs, now = () => per
     moved() {
       if (queue.length > 1) ordered = false;
     },
-    // Attaches the nearest for about sliceMs, at least one. Returns how many it attached.
+    // Attaches the nearest for about sliceMs (longer after a long wait, see above), at least one. Returns how many it attached.
     drain() {
       if (queue.length === 0) return 0;
+      const waitedMs = waitingSinceMs === null ? 0 : now() - waitingSinceMs;
+      const budgetMs = Math.min(maxSliceMs, Math.max(sliceMs, waitedMs * waitShare));
       if (!ordered) {
         if (queue.length > 1) order();
         else ordered = true;
@@ -55,7 +66,8 @@ export function createAttachQueue({ distanceOf, attach, sliceMs, now = () => per
       do {
         attach(queue.pop());
         attached += 1;
-      } while (queue.length > 0 && now() - startMs < sliceMs);
+      } while (queue.length > 0 && now() - startMs < budgetMs);
+      waitingSinceMs = queue.length > 0 ? now() : null;
       return attached;
     },
   };
