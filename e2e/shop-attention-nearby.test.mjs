@@ -12,6 +12,7 @@
 //     second crate by the next frames, not half a second later and never on the first;
 //   - a frame's test goes through the one crate near, not both, and every placement's world position is its lándlet's
 //     place plus its own, which the test relies on;
+//   - facing away, the crate behind is turned away by its bearing and never reaches the full test;
 //   - #6084: a crate standing on the ground holds the avatar's attention from a step and a half away, and a low box
 //     (0.4 m) from a few steps back: the avatar looks at the part of a product nearest its eye level, not at its middle,
 //     which for both is too far below the head;
@@ -152,6 +153,8 @@ await page.evaluate(() => window.__testSetShopYaw(Math.PI));
 await page.waitForFunction(() => window.__testShopAttention().target === null, null, { timeout: 10000 }).catch(() => {});
 const away = await attention();
 check(away.target === null && away.sustained === false, `facing away, nothing holds the avatar's attention (${JSON.stringify(away)})`);
+// #6083: and the crate behind is turned away by its bearing, before the full test: still in the list, not among those tested.
+check(away.listed === 1 && away.reached === 0, `facing away, the crate behind is in the list and does not get the full test (${JSON.stringify(away)})`);
 await page.evaluate(() => window.__testSetShopYaw(0));
 await page.waitForFunction((id) => window.__testShopAttention().target === id, A_ID, { timeout: 10000 }).catch(() => {});
 check((await attention()).target === A_ID, 'facing it again, the first crate has it back');
