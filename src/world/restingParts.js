@@ -42,6 +42,22 @@ function sameElements(a, b) {
   return true;
 }
 
+// Position (3), quaternion (4) and scale (3): what Object3D.updateMatrix composes from. `local[0]` is NaN until the first
+// composition so the first pass always composes.
+function sameTransform(object, local) {
+  const p = object.position, q = object.quaternion, c = object.scale;
+  return local[0] === p.x && local[1] === p.y && local[2] === p.z
+    && local[3] === q._x && local[4] === q._y && local[5] === q._z && local[6] === q._w
+    && local[7] === c.x && local[8] === c.y && local[9] === c.z;
+}
+
+function rememberTransform(object, local) {
+  const p = object.position, q = object.quaternion, c = object.scale;
+  local[0] = p.x; local[1] = p.y; local[2] = p.z;
+  local[3] = q._x; local[4] = q._y; local[5] = q._z; local[6] = q._w;
+  local[7] = c.x; local[8] = c.y; local[9] = c.z;
+}
+
 function restingAdd(...objects) {
   this[REST].added = true;
   return plainAdd.apply(this, objects);
@@ -55,8 +71,13 @@ function restingMatrixPass(force) {
     state.added = false;
     return;
   }
-  // Its own matrices, as Object3D.updateMatrixWorld works them out.
-  if (this.matrixAutoUpdate) this.updateMatrix();
+  // Its own matrices, as Object3D.updateMatrixWorld works them out. #6102: a root whose position, turn and scale are the
+  // ten numbers its matrix was last composed from does not compose it again (updateMatrix also raises
+  // matrixWorldNeedsUpdate, so skipping it skips the world multiply too unless something above moved).
+  if (this.matrixAutoUpdate && !sameTransform(this, state.local)) {
+    this.updateMatrix();
+    rememberTransform(this, state.local);
+  }
   if (this.matrixWorldNeedsUpdate || force) {
     if (this.matrixWorldAutoUpdate === true) {
       if (this.parent === null) this.matrixWorld.copy(this.matrix);
@@ -83,7 +104,7 @@ function restingMatrixPass(force) {
 export function restHiddenParts(object) {
   if (object[REST]) return object;
   // `added` starts true: whatever it holds now is worked out on the first pass, shown or not.
-  object[REST] = { under: new Float64Array(16), added: true };
+  object[REST] = { under: new Float64Array(16), added: true, local: new Float64Array(10).fill(NaN) };
   object.restsHiddenParts = true; // read by the scene count of scripts/live-site.mjs
   object.add = restingAdd;
   object.updateMatrixWorld = restingMatrixPass;
