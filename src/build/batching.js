@@ -219,7 +219,11 @@ export function createBuildBatching({
       if (seenShown[i] !== (data.lodShown ?? TIER_FULL)) { dirty.push(i); continue; }
       if (seenSet[i] !== data.batchSet) { dirty.push(i); continue; } // #6117: its wall was given a batch of its own, or lost it
       if (seenBatched[i]) {
-        if (data.batchRoot !== root || root.visible || object.visible) { dirty.push(i); continue; } // its own copy (or the item) was shown again: its group hides it
+        // #6102: only the item is read, not the copy under it. A batch draws an item that is itself hidden
+        // (restsInBatch), so the renderer stops at the item and a copy under it that something showed again is not
+        // drawn; the item shown again is what would draw it twice. Reading `visible` on every copy was about a third
+        // of this scan at phone speed on 5,880 products: a cold object for each product.
+        if (data.batchRoot !== root || object.visible) { dirty.push(i); continue; } // the item was shown again: its group hides it
       } else if (data.batchRoot) { dirty.push(i); continue; }
       const parent = object.parent;
       if (parent !== seenParents[i] || !object.matrixAutoUpdate) return null;
