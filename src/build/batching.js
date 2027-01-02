@@ -102,10 +102,6 @@ function eligibleRoot(object, isSelected) {
   return shownRoot(object);
 }
 
-function eligible(object, isSelected) {
-  return eligibleRoot(object, isSelected) !== null;
-}
-
 function sameElements(elements, stored) {
   if (!stored) return false;
   for (let i = 0; i < 16; i++) if (elements[i] !== stored[i]) return false;
@@ -163,7 +159,7 @@ export function createBuildBatching({
   // the keys filed in maps, the slots copied. A pass now first reads, for each item in order, only what a sync's outcome
   // depends on (is it the same item, can it be batched, which subtree it shows, the product fields its key is made of,
   // its own position, turn and scale, where its parent stands, and that its own copy is still hidden), and returns when
-  // all of it is as the last full sync left it. Anything else runs the full sync, unchanged, and is remembered afresh.
+  // all of it is as the last sync left it. (Since #6102 a change no longer runs the whole sync either: see `lists` below.)
   // A change waiting for room is time's business (it is tried again as fades end), so nothing is skipped while one waits.
   // #6102: a fade in flight is not: with nothing waiting, a full sync during a fade or after its end finds the same
   // groups and starts nothing, so the pass that follows a change of version is quiet again. (A fade used to cost three
@@ -181,32 +177,51 @@ export function createBuildBatching({
   const seenParentWorld = new Map(); // parent -> its world matrix then
   let quietSyncs = 0;
 
-  function nothingChanged(objects) {
-    if (!quiet || !seenValid || waiting.size > 0) return false;
+  // #6102, the sync's second half: a change is followed group by group. The pass above used to answer only "did anything
+  // change?", and any change ran the whole sync: every item's root, key and matrix again, every group checked member by
+  // member, 45 to 70 ms at phone speed on the fleet's lándlet, on about half the passes of a zoom (different sets cross
+  // their sizes on different passes) and on the pass after every tap that selects something. It now answers "which
+  // items changed?". The items are kept filed under their group keys between syncs (`lists`), a changed item is moved
+  // from the key it was filed under to the one it belongs under now, and only the groups of those keys are looked at
+  // again, by the same code as before. Anything the pass cannot place item by item still runs the whole sync: another
+  // list, an item under another parent or a parent that moved, a change waiting for room, the batching switched off or
+  // on. (Run with `quiet: false`, every sync is whole: the reference the tests compare the rest with.)
+  let lists = new Map(); // group key -> the places (ascending) in the list of the items filed under it
+  let seenFull = []; // the key each item is filed under; null when under none
+  let nowRoots = []; // this sync: the subtree a batch would draw each item from; null when it cannot be batched now
+  const dirty = []; // this sync: the places of the items that differ from what was remembered
+  let partialSyncs = 0;
+
+  // The items that differ from what the last sync remembered, as places in the list: empty when nothing changed, null
+  // when everything has to be looked at.
+  function changes(objects) {
+    if (!quiet || !seenValid || waiting.size > 0) return null;
     const count = objects.length;
-    if (count !== seenCount) return false;
+    if (count !== seenCount) return null;
+    dirty.length = 0;
     let checkedParent = null;
     for (let i = 0; i < count; i++) {
       const object = objects[i];
-      if (object !== seenObjects[i]) return false;
+      if (object !== seenObjects[i]) return null;
       const data = object.userData;
       const root = eligibleRoot(object, isSelected);
-      if (root !== seenRoots[i]) return false;
+      nowRoots[i] = root;
+      if (root !== seenRoots[i]) { dirty.push(i); continue; }
       if (root === null) {
-        if (data.batchRoot) return false; // still hidden for a group it has left: the full sync gives it back
+        if (data.batchRoot) dirty.push(i); // still hidden for a group it has left: it is given back
         continue;
       }
       const at5 = i * 5;
       if (seenProduct[at5] !== data.template || seenProduct[at5 + 1] !== data.crop || seenProduct[at5 + 2] !== data.scale
-        || seenProduct[at5 + 3] !== data.isCommunitySign || seenProduct[at5 + 4] !== data.isCommunityCalendar) return false;
-      if (seenShown[i] !== (data.lodShown ?? TIER_FULL)) return false;
+        || seenProduct[at5 + 3] !== data.isCommunitySign || seenProduct[at5 + 4] !== data.isCommunityCalendar) { dirty.push(i); continue; }
+      if (seenShown[i] !== (data.lodShown ?? TIER_FULL)) { dirty.push(i); continue; }
       if (seenBatched[i]) {
-        if (data.batchRoot !== root || root.visible || object.visible) return false; // its own copy (or the item) was shown again: the sync hides it
-      } else if (data.batchRoot) return false;
+        if (data.batchRoot !== root || root.visible || object.visible) { dirty.push(i); continue; } // its own copy (or the item) was shown again: its group hides it
+      } else if (data.batchRoot) { dirty.push(i); continue; }
       const parent = object.parent;
-      if (parent !== seenParents[i] || !object.matrixAutoUpdate) return false;
+      if (parent !== seenParents[i] || !object.matrixAutoUpdate) return null;
       if (parent !== checkedParent) {
-        if (!sameElements(parent.matrixWorld.elements, seenParentWorld.get(parent))) return false;
+        if (!sameElements(parent.matrixWorld.elements, seenParentWorld.get(parent))) return null;
         checkedParent = parent;
       }
       const at = i * 10;
@@ -215,12 +230,44 @@ export function createBuildBatching({
       const k = object.scale;
       if (seenPose[at] !== p.x || seenPose[at + 1] !== p.y || seenPose[at + 2] !== p.z
         || seenPose[at + 3] !== q.x || seenPose[at + 4] !== q.y || seenPose[at + 5] !== q.z || seenPose[at + 6] !== q.w
-        || seenPose[at + 7] !== k.x || seenPose[at + 8] !== k.y || seenPose[at + 9] !== k.z) return false;
+        || seenPose[at + 7] !== k.x || seenPose[at + 8] !== k.y || seenPose[at + 9] !== k.z) dirty.push(i);
     }
+    return dirty;
+  }
+
+  // What a sync saw of one item (its root is in nowRoots), for the next pass to compare with. False when the item
+  // cannot be watched this way.
+  function rememberOne(objects, i) {
+    const object = objects[i];
+    const data = object.userData;
+    const root = nowRoots[i];
+    seenObjects[i] = object;
+    seenRoots[i] = root;
+    if (root === null) return true;
+    // An item that keeps its own matrix by hand is read through that matrix, which this does not watch: never skip.
+    if (!object.matrixAutoUpdate) return false;
+    const at5 = i * 5;
+    seenProduct[at5] = data.template;
+    seenProduct[at5 + 1] = data.crop;
+    seenProduct[at5 + 2] = data.scale;
+    seenProduct[at5 + 3] = data.isCommunitySign;
+    seenProduct[at5 + 4] = data.isCommunityCalendar;
+    seenShown[i] = data.lodShown ?? TIER_FULL;
+    seenBatched[i] = slots.has(object);
+    const parent = object.parent;
+    seenParents[i] = parent;
+    if (!sameElements(parent.matrixWorld.elements, seenParentWorld.get(parent))) seenParentWorld.set(parent, Float64Array.from(parent.matrixWorld.elements));
+    const at = i * 10;
+    const p = object.position;
+    const q = object.quaternion;
+    const k = object.scale;
+    seenPose[at] = p.x; seenPose[at + 1] = p.y; seenPose[at + 2] = p.z;
+    seenPose[at + 3] = q.x; seenPose[at + 4] = q.y; seenPose[at + 5] = q.z; seenPose[at + 6] = q.w;
+    seenPose[at + 7] = k.x; seenPose[at + 8] = k.y; seenPose[at + 9] = k.z;
     return true;
   }
 
-  // After a full sync: what it saw, for the next pass to compare with.
+  // After a whole sync: what it saw of every item.
   function remember(objects) {
     const count = objects.length;
     seenValid = false;
@@ -233,34 +280,7 @@ export function createBuildBatching({
     seenProduct.length = count * 5;
     if (seenPose.length < count * 10) seenPose = new Float64Array(count * 10);
     seenParentWorld.clear();
-    for (let i = 0; i < count; i++) {
-      const object = objects[i];
-      const data = object.userData;
-      const root = eligibleRoot(object, isSelected);
-      seenObjects[i] = object;
-      seenRoots[i] = root;
-      if (root === null) continue;
-      // An item that keeps its own matrix by hand is read through that matrix, which this does not watch: never skip.
-      if (!object.matrixAutoUpdate) return;
-      const at5 = i * 5;
-      seenProduct[at5] = data.template;
-      seenProduct[at5 + 1] = data.crop;
-      seenProduct[at5 + 2] = data.scale;
-      seenProduct[at5 + 3] = data.isCommunitySign;
-      seenProduct[at5 + 4] = data.isCommunityCalendar;
-      seenShown[i] = data.lodShown ?? TIER_FULL;
-      seenBatched[i] = slots.has(object);
-      const parent = object.parent;
-      seenParents[i] = parent;
-      if (!seenParentWorld.has(parent)) seenParentWorld.set(parent, Float64Array.from(parent.matrixWorld.elements));
-      const at = i * 10;
-      const p = object.position;
-      const q = object.quaternion;
-      const k = object.scale;
-      seenPose[at] = p.x; seenPose[at + 1] = p.y; seenPose[at + 2] = p.z;
-      seenPose[at + 3] = q.x; seenPose[at + 4] = q.y; seenPose[at + 5] = q.z; seenPose[at + 6] = q.w;
-      seenPose[at + 7] = k.x; seenPose[at + 8] = k.y; seenPose[at + 9] = k.z;
-    }
+    for (let i = 0; i < count; i++) if (!rememberOne(objects, i)) return;
     seenValid = true;
   }
 
@@ -295,7 +315,7 @@ export function createBuildBatching({
       slot.group.members[slot.index] = null; // the next sync sees the group changed and rebuilds it
     }
     unhide(object);
-    seenValid = false;
+    // (The next pass finds the item changed, selected or no longer hidden, and looks at its group again.)
   }
 
   function unhide(object) {
@@ -338,53 +358,128 @@ export function createBuildBatching({
     return { meshes, triangles };
   }
 
+  // The text of the key of the group an item belongs in now (its product, the version it shows, the square of ground it
+  // stands on), or null when its product is never batched. Its world matrix must be up to date.
+  function fullKeyOf(object) {
+    const data = object.userData;
+    const shown = data.lodShown ?? TIER_FULL;
+    const e = object.matrixWorld.elements;
+    const cx = Math.floor(e[12] / BATCH_CELL_M);
+    const cy = Math.floor(e[13] / BATCH_CELL_M);
+    let seen = keyCache.get(object);
+    if (!seen || seen.template !== data.template || seen.crop !== data.crop || seen.scale !== data.scale
+      || seen.sign !== data.isCommunitySign || seen.calendar !== data.isCommunityCalendar) {
+      const key = batchKey({ crop: data.crop, scale: data.scale, isCommunitySign: data.isCommunitySign, isCommunityCalendar: data.isCommunityCalendar }, data.template);
+      seen = { template: data.template, crop: data.crop, scale: data.scale, sign: data.isCommunitySign, calendar: data.isCommunityCalendar, key, shown: null, cx: null, cy: null, full: null };
+      keyCache.set(object, seen);
+    }
+    if (seen.key === null) return null;
+    if (seen.full === null || seen.shown !== shown || seen.cx !== cx || seen.cy !== cy) {
+      seen.shown = shown; seen.cx = cx; seen.cy = cy;
+      seen.full = `${seen.key}|${shown}|${cx},${cy}`;
+    }
+    return seen.full;
+  }
+
+  // The key an item is filed under now. #6094: only the item's own world matrix is worked out, not its whole tree (its
+  // model and both cheaper versions, 21 objects for a brick). #6102: an item a batch draws is not visited by the scene's
+  // pass (restsInBatch), so its matrix is brought up to date here, before the square of ground it stands on is read from
+  // it, and its parts, the hidden copy it is picked by among them, are brought under that matrix when it is not the one
+  // they stand under.
+  function keyNow(object, root) {
+    if (!enabled || root === null) return null;
+    object.updateWorldMatrix(false, false);
+    refreshRestingParts(object);
+    return fullKeyOf(object);
+  }
+
   function sync(objects) {
-    if (nothingChanged(objects)) { quietSyncs += 1; return; }
+    const changed = changes(objects);
+    if (changed !== null && changed.length === 0) { quietSyncs += 1; return; }
     seenValid = false;
-    const before = new Map(slots); // where each item was drawn until now
+    if (changed === null) {
+      // Everything: each item filed afresh, every group looked at.
+      const count = objects.length;
+      lists = new Map();
+      nowRoots.length = count;
+      seenFull.length = count;
+      for (let i = 0; i < count; i++) {
+        const object = objects[i];
+        const root = eligibleRoot(object, isSelected);
+        nowRoots[i] = root;
+        const full = keyNow(object, root);
+        seenFull[i] = full;
+        if (full === null) continue;
+        let list = lists.get(full);
+        if (!list) { list = []; lists.set(full, list); }
+        list.push(i);
+      }
+      apply(objects, null);
+      return;
+    }
+    // Some items: each is moved from the key it was filed under to the one it belongs under now, and the groups of
+    // those keys are looked at again.
+    partialSyncs += 1;
+    const keys = new Set();
+    const out = new Map(); // key -> the places that leave its list
+    const into = new Map(); // key -> the places that enter it, ascending (the changed places are in list order)
+    for (const i of changed) {
+      const full = keyNow(objects[i], nowRoots[i]);
+      const was = seenFull[i];
+      if (was !== full) {
+        if (was !== null) {
+          let gone = out.get(was);
+          if (!gone) { gone = new Set(); out.set(was, gone); }
+          gone.add(i);
+        }
+        if (full !== null) {
+          let come = into.get(full);
+          if (!come) { come = []; into.set(full, come); }
+          come.push(i);
+        }
+        seenFull[i] = full;
+      }
+      if (was !== null) keys.add(was);
+      if (full !== null) keys.add(full);
+    }
+    // Each list that lost or gained places is written once, in order (a wall of hundreds changing version is hundreds
+    // of places leaving one list and entering another).
+    for (const key of keys) {
+      const gone = out.get(key);
+      const come = into.get(key);
+      if (!gone && !come) continue;
+      const next = [];
+      let c = 0;
+      for (const i of lists.get(key) ?? []) {
+        if (gone && gone.has(i)) continue;
+        while (come && c < come.length && come[c] < i) next.push(come[c++]);
+        next.push(i);
+      }
+      while (come && c < come.length) next.push(come[c++]);
+      if (next.length === 0) lists.delete(key); else lists.set(key, next);
+    }
+    apply(objects, keys);
+  }
+
+  // Brings the groups of these keys (all of them when keys is null) in step with the items filed under them.
+  function apply(objects, keys) {
+    const whole = keys === null;
     const leaving = []; // groups this sync replaces or removes: given back now, or kept for a fade
     const created = []; // groups this sync draws that did not exist before
-    const wanted = new Map();
-    if (enabled) {
-      for (const object of objects) {
-        if (!eligible(object, isSelected)) continue;
-        const data = object.userData;
-        const shown = data.lodShown ?? TIER_FULL;
-        // #6094: only the item's own world matrix is worked out here, not its whole tree (its model and both cheaper
-        // versions, 21 objects for a brick).
-        // #6102: an item a batch draws is not visited by the scene's pass (restsInBatch), so its matrix is brought up to
-        // date here, before the square of ground it stands on is read from it (read first, an item moved across a square's
-        // edge with nothing selected stayed in the old square's group until some later whole sync), and its parts, the
-        // hidden copy it is picked by among them, are brought under that matrix when it is not the one they stand under.
-        object.updateWorldMatrix(false, false);
-        refreshRestingParts(object);
-        const e = object.matrixWorld.elements;
-        const cx = Math.floor(e[12] / BATCH_CELL_M);
-        const cy = Math.floor(e[13] / BATCH_CELL_M);
-        let seen = keyCache.get(object);
-        if (!seen || seen.template !== data.template || seen.crop !== data.crop || seen.scale !== data.scale
-          || seen.sign !== data.isCommunitySign || seen.calendar !== data.isCommunityCalendar) {
-          const key = batchKey({ crop: data.crop, scale: data.scale, isCommunitySign: data.isCommunitySign, isCommunityCalendar: data.isCommunityCalendar }, data.template);
-          seen = { template: data.template, crop: data.crop, scale: data.scale, sign: data.isCommunitySign, calendar: data.isCommunityCalendar, key, shown: null, cx: null, cy: null, full: null };
-          keyCache.set(object, seen);
-        }
-        if (seen.key === null) continue;
-        if (seen.full === null || seen.shown !== shown || seen.cx !== cx || seen.cy !== cy) {
-          seen.shown = shown; seen.cx = cx; seen.cy = cy;
-          seen.full = `${seen.key}|${shown}|${cx},${cy}`;
-        }
-        const full = seen.full;
-        let list = wanted.get(full);
-        if (!list) { list = []; wanted.set(full, list); }
-        list.push(object);
-      }
-    }
     const kept = new Set();
     const heldOld = new Set(); // old groups a waiting change keeps drawing: not to be given back below
     nextWaiting = new Map();
-    for (const [key, members] of [...wanted]) {
-      if (members.length < minBatchSize) { wanted.delete(key); continue; }
-      const roots = members.map(shownRoot);
+    // In the order of each key's first item in the list, which is the order the whole sync files them in.
+    const ordered = [];
+    for (const key of (whole ? lists.keys() : keys)) {
+      const list = lists.get(key);
+      if (list && list.length >= minBatchSize) ordered.push(key);
+    }
+    if (!whole) ordered.sort((a, b) => lists.get(a)[0] - lists.get(b)[0]);
+    for (const key of ordered) {
+      const places = lists.get(key);
+      const members = places.map((i) => objects[i]);
+      const roots = places.map((i) => nowRoots[i]);
       const attempt = waiting.get(key);
       if (attempt && attempt.epoch === roomEpoch && attempt.cohorts === cohorts.size
         && clock() - attempt.since <= maxWaitMs
@@ -438,33 +533,52 @@ export function createBuildBatching({
     // A group that no longer exists: its meshes go, and its members draw themselves again unless
     // they moved into another group above (their batchRoot was then set to a hidden root).
     for (const [key, group] of [...groups]) {
+      if (!whole && !keys.has(key)) continue;
       if (kept.has(key) || heldOld.has(group)) continue;
       leaving.push(group);
       groups.delete(key);
     }
-    startFade(before, leaving, created);
+    // Where each item was drawn until now is the map of slots as it stands: nothing has written to it yet.
+    startFade(slots, leaving, created);
     waiting = nextWaiting;
-    // #6096: the groups are the same groups when this sync made none, replaced none and removed none, so the map of where
-    // each item is drawn is the same too: a tick on which nothing changed does not fill it again.
-    if (created.length > 0 || leaving.length > 0 || slots.size === 0) {
-      slots.clear();
-      for (const group of groups.values()) {
-        group.members.forEach((member, index) => { slots.set(member, { group, index }); });
+    if (whole || waiting.size > 0) {
+      // #6096: the groups are the same groups when this sync made none, replaced none and removed none, so the map of where
+      // each item is drawn is the same too: a tick on which nothing changed does not fill it again.
+      if (created.length > 0 || leaving.length > 0 || slots.size === 0) {
+        slots.clear();
+        for (const group of groups.values()) {
+          group.members.forEach((member, index) => { slots.set(member, { group, index }); });
+        }
       }
+      for (const object of objects) {
+        if (object.userData.batchRoot && !slots.has(object)) unhide(object);
+      }
+      remember(objects);
+      return;
     }
-    for (const object of objects) {
+    // Only the groups that went and came: their items leave the map of slots and enter it.
+    for (const group of leaving) {
+      for (const member of group.members) if (member && slots.get(member)?.group === group) slots.delete(member);
+    }
+    for (const group of created) {
+      if (groups.get(group.key) !== group) continue;
+      group.members.forEach((member, index) => { slots.set(member, { group, index }); });
+    }
+    // The items this sync touched: the changed ones and everything filed under the keys it looked at.
+    const touched = new Set(dirty);
+    for (const key of keys) {
+      const list = lists.get(key);
+      if (list) for (const i of list) touched.add(i);
+    }
+    let watched = true;
+    for (const i of touched) {
+      const object = objects[i];
       if (object.userData.batchRoot && !slots.has(object)) unhide(object);
+      if (!rememberOne(objects, i)) watched = false;
     }
-    remember(objects);
+    seenValid = watched;
   }
 
-  // #4115: the groups that replace ones of another version dissolve in over them, within the bounds; everything
-  // else is given back now.
-  // #4235: what the bounds cannot take YET waits instead of swapping in one frame (as Shop's placements do since
-  // #4113): the component of old and new groups stays as it was (the old version keeps drawing, the new groups
-  // are taken back) and is tried again on the next tick, biggest first, while a running fade makes room. A wait
-  // ends in a swap only when no fade at all has been admitted for `maxWaitMs`, or when the change could never
-  // fit (over a bound alone, or nothing running to make room), as it always did. Reduced motion swaps at once.
   function startFade(before, leaving, created) {
     const now = clock();
     const reduced = created.length > 0 && reducedMotion();
@@ -647,5 +761,7 @@ export function createBuildBatching({
     setEnabled(on) { enabled = on !== false; if (!enabled) waiting = new Map(); seenValid = false; },
     // #6096: syncs that returned at once because nothing they read had changed since the last full one.
     get quietSyncs() { return quietSyncs; },
+    // #6102: syncs that looked again only at the groups of the items that had changed.
+    get partialSyncs() { return partialSyncs; },
   };
 }

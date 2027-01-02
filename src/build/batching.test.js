@@ -491,7 +491,8 @@ describe('Build batching sync while a fade runs (#6102)', () => {
 
 // #6102: the quiet path against the reference. Two worlds get the same random changes (versions, moves, selections,
 // items taken out and put back, time passing through fades and waits); one runs every sync in full, the other may skip.
-// After every sync what is drawn, hidden, marked and counted must be the same in both.
+// After every sync what is drawn, hidden, marked and counted must be the same in both. The steps also hold items back,
+// let them arrive, change a product's size, make one a sign, turn one, switch the batching off and on and settle every fade.
 describe('Build batching: a sync that may skip ends where a whole sync ends (#6102)', () => {
   function world(quiet, options) {
     const scene = new THREE.Scene();
@@ -502,8 +503,9 @@ describe('Build batching: a sync that may skip ends where a whole sync ends (#61
       createDissolve: () => ({ setLevel: () => {}, restore: () => {} }),
       ...options,
     });
-    // Three squares of ground, eight items each.
-    const all = Array.from({ length: 24 }, (_, index) => item(`r${index}`, Math.floor(index / 8) * 16 + (index % 8) * 1.5, { withMid: true }));
+    // Three squares of ground, eight items each, taking turns in the list (item 0 in the first square, 1 in the second,
+    // 2 in the third, 3 in the first again), so that the order groups are looked at in is not simply the order of change.
+    const all = Array.from({ length: 24 }, (_, index) => item(`r${index}`, (index % 3) * 16 + Math.floor(index / 3) * 1.5, { withMid: true }));
     all.forEach((object) => scene.add(object));
     return { scene, selected, clock, batching, all, placed: all.slice() };
   }
@@ -537,24 +539,54 @@ describe('Build batching: a sync that may skip ends where a whole sync ends (#61
   }
   function step(w, op) {
     const object = w.all[op.index];
-    if (op.kind === 'cell') for (let i = op.cell * 8; i < op.cell * 8 + 8; i++) show(w.all[i], op.tier);
+    if (op.kind === 'cell') for (let i = op.cell; i < 24; i += 3) show(w.all[i], op.tier);
+    else if (op.kind === 'all') for (const each of w.all) show(each, op.tier); // every square at once: several groups change in one sync
     else if (op.kind === 'one') show(object, op.tier);
     else if (op.kind === 'move') object.position.x += op.by;
     else if (op.kind === 'select') { if (w.selected.has(object)) w.selected.delete(object); else { w.selected.add(object); w.batching.releaseNow(object); } }
     else if (op.kind === 'remove') { if (w.placed.includes(object)) { w.placed.splice(w.placed.indexOf(object), 1); w.batching.releaseNow(object); w.scene.remove(object); } else { w.scene.add(object); w.placed.push(object); } }
     else if (op.kind === 'hold') object.userData.lodHeld = !object.userData.lodHeld;
+    else if (op.kind === 'arriving') object.userData.lodArriving = !object.userData.lodArriving;
+    else if (op.kind === 'scale') object.userData.scale = object.userData.scale === 1 ? 2 : 1; // another product size: another batch
+    else if (op.kind === 'sign') object.userData.isCommunitySign = !object.userData.isCommunitySign; // a sign is never batched
+    else if (op.kind === 'turn') object.rotation.z += 0.5;
+    else if (op.kind === 'switch') w.batching.setEnabled(op.on);
+    else if (op.kind === 'settle') w.batching.finishAll();
     w.clock.now += op.ms;
     w.batching.update(w.clock.now);
     w.batching.sync(w.placed);
   }
 
+  it('looks at the groups in the order of the list, not the order of change, so the same group gets the one fade there is room for', () => {
+    // Item 0 (first square) already shows its mid version alone. Then every item changes to mid: the changed items
+    // start at item 1 (second square), but the first square's group still comes first, as in a whole sync.
+    const options = { maxTransientMeshes: 2 };
+    const reference = world(false, options);
+    const skipping = world(true, options);
+    for (const w of [reference, skipping]) {
+      w.batching.sync(w.placed);
+      step(w, { kind: 'one', index: 0, tier: 'mid', ms: 0 });
+      step(w, { kind: 'none', index: 0, ms: 1000 });
+      step(w, { kind: 'all', index: 0, tier: 'mid', ms: 0 });
+    }
+    expect(skipping.batching.partialSyncs).toBe(2);
+    expect(reference.batching.fadesStarted).toBe(1);
+    expect(reference.batching.waitingGroups).toBe(true); // the other two squares wait for room
+    expect(snapshot(skipping)).toEqual(snapshot(reference));
+    for (const w of [reference, skipping]) step(w, { kind: 'none', index: 0, ms: 450 });
+    expect(snapshot(skipping)).toEqual(snapshot(reference));
+  });
+
   // The second world changes versions often and lets one fade run at a time, so changes wait for room.
   for (const [name, options, cellShare, pauses] of [
     ['with room for every fade', {}, 0.12, [0, 100, 250, 250, 450]],
     ['with one fade at a time, so changes wait', { maxCohorts: 1 }, 0.3, [0, 50, 100, 100, 250]],
+    ['with room for one group to fade at a time, so which group goes first shows', { maxTransientMeshes: 2 }, 0.2, [0, 50, 100, 250, 450]],
   ]) {
     it(`over 400 random steps, ${name}`, () => {
-      for (const seed of [1, 2, 3, 4, 5]) {
+      let waits = 0;
+      let fades = 0;
+      for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
         const next = random(seed);
         const reference = world(false, options);
         const skipping = world(true, options);
@@ -570,15 +602,26 @@ describe('Build batching: a sync that may skip ends where a whole sync ends (#61
           else if (roll < cellShare + 0.15) op.kind = 'select';
           else if (roll < cellShare + 0.18) op.kind = 'remove';
           else if (roll < cellShare + 0.21) op.kind = 'hold';
+          else if (roll < cellShare + 0.23) op.kind = 'arriving';
+          else if (roll < cellShare + 0.26) op.kind = 'scale';
+          else if (roll < cellShare + 0.28) op.kind = 'sign';
+          else if (roll < cellShare + 0.31) op.kind = 'turn';
+          else if (roll < cellShare + 0.32) { op.kind = 'switch'; op.on = next() < 0.9; }
+          else if (roll < cellShare + 0.33) op.kind = 'settle';
+          else if (roll < cellShare + 0.39) { op.kind = 'all'; op.tier = next() < 0.5 ? 'mid' : 'full'; }
           step(reference, op);
           step(skipping, op);
           expect(snapshot(skipping), `seed ${seed}, step ${n}, ${JSON.stringify(op)}`).toEqual(snapshot(reference));
         }
         expect(reference.batching.quietSyncs).toBe(0);
-        expect(skipping.batching.quietSyncs).toBeGreaterThan(100); // and it did skip
-        expect(reference.batching.fadesStarted).toBeGreaterThan(10); // through real fades
-        if (options.maxCohorts === 1) expect(reference.batching.deferredCount).toBeGreaterThan(0); // and real waits
+        expect(skipping.batching.quietSyncs).toBeGreaterThan(60); // and it did skip
+        fades += reference.batching.fadesStarted;
+        expect(skipping.batching.partialSyncs).toBeGreaterThan(40); // and most changes were followed group by group
+        expect(reference.batching.partialSyncs).toBe(0);
+        waits += reference.batching.deferredCount;
       }
+      expect(fades).toBeGreaterThan(30); // through real fades
+      if (options.maxCohorts === 1 || options.maxTransientMeshes) expect(waits).toBeGreaterThan(10); // and through real waits
     });
   }
 });

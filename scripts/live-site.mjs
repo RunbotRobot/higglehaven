@@ -1213,7 +1213,7 @@ async function runStepAction(step, index) {
     case 'attention': // #6084, #6083: what holds the avatar's attention (and so what it reaches toward), and what the frame's test visited
       return page.evaluate(() => ({ ...(window.__testShopAttention?.() ?? null), avatar: window.__testShopAvatarPosition?.() ?? null, animState: window.__shopAvatarAnimState ?? null }));
     case 'buildlod': // #6098: Build: how many placements show each version, how many still have no versions attached, how many are held back undrawn, and the batches drawn
-      return page.evaluate(() => ({ atMs: Math.round(performance.now()), lod: window.__testBuildLodCounts?.() ?? null, batches: window.__testBuildBatchCounts?.() ?? null, quietSyncs: window.__testBuildBatchQuietSyncs?.() ?? null }));
+      return page.evaluate(() => ({ atMs: Math.round(performance.now()), lod: window.__testBuildLodCounts?.() ?? null, batches: window.__testBuildBatchCounts?.() ?? null, quietSyncs: window.__testBuildBatchQuietSyncs?.() ?? null, partialSyncs: window.__testBuildBatchPartialSyncs?.() ?? null }));
     case 'scene': // #6093: what a frame walks whatever is drawn: the objects the matrix pass visits (and how many work their matrix out again each frame) and those the renderer's search visits, by where they hang
       return page.evaluate(() => {
         const scenes = window.__liveSiteScenes ?? [];
