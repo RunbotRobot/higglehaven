@@ -606,7 +606,10 @@ describe('Build batching: a sync that may skip ends where a whole sync ends (#61
       hard: w.batching.hardSwapCount,
       waiting: w.batching.waitingGroups,
       deferred: w.batching.deferredCount,
-      items: w.all.map((object) => [object.visible, object.restsInBatch === true, tierOf(object, object.userData.batchRoot), object.userData.model.visible, object.userData.lodTiers.mid.visible].join(',')),
+      // What is drawn: an item a batch draws is hidden itself, so which of its copies is marked visible under it draws
+      // nothing and is not compared (the skipping sync does not read it); for every other item both copies are.
+      items: w.all.map((object) => [object.visible, object.restsInBatch === true, tierOf(object, object.userData.batchRoot),
+        ...(object.restsInBatch === true && !object.visible ? ['rest'] : [object.userData.model.visible, object.userData.lodTiers.mid.visible])].join(',')),
       meshes: w.scene.children.filter((child) => child.isInstancedMesh).map((mesh) => {
         const rows = [];
         for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m); rows.push(m.elements.map((value) => Math.round(value * 1000)).join(' ')); }
@@ -632,7 +635,11 @@ describe('Build batching: a sync that may skip ends where a whole sync ends (#61
     else if (op.kind === 'move') object.position.x += op.by;
     else if (op.kind === 'select') { if (w.selected.has(object)) w.selected.delete(object); else { w.selected.add(object); w.batching.releaseNow(object); } }
     else if (op.kind === 'remove') { if (w.placed.includes(object)) { w.placed.splice(w.placed.indexOf(object), 1); w.batching.releaseNow(object); w.scene.remove(object); } else { w.scene.add(object); w.placed.push(object); } }
-    else if (op.kind === 'hold') object.userData.lodHeld = !object.userData.lodHeld;
+    // held back undrawn, as the version pass does it (its copies hidden), and let in showing its version
+    else if (op.kind === 'hold') {
+      object.userData.lodHeld = !object.userData.lodHeld;
+      if (object.userData.lodHeld) { object.userData.model.visible = false; object.userData.lodTiers.mid.visible = false; } else show(object, object.userData.lodShown ?? 'full');
+    }
     else if (op.kind === 'arriving') object.userData.lodArriving = !object.userData.lodArriving;
     else if (op.kind === 'scale') object.userData.scale = object.userData.scale === 1 ? 2 : 1; // another product size: another batch
     else if (op.kind === 'sign') object.userData.isCommunitySign = !object.userData.isCommunitySign; // a sign is never batched
@@ -1176,14 +1183,22 @@ describe('Build batching: a quiet pass is skipped, and everything a sync depends
     expect(batching.quietSyncs).toBe(quietBefore);
   });
 
-  it('follows a change of version, and hides again an own copy that something showed', () => {
+  it('follows a change of version, and hides again an item that something showed', () => {
     const { batching, objects } = setup(8, { withMid: true });
     batching.sync(objects);
     batching.sync(objects);
     expect(batching.quietSyncs).toBe(1);
-    objects[2].userData.model.visible = true; // shown by something else while its batch still draws it
+    // #6102: a copy shown under an item its batch draws is not drawn (the renderer stops at the hidden item), so it
+    // is not a change and the scan does not read the copy to find it
+    objects[2].userData.model.visible = true;
     batching.sync(objects);
-    expect(batching.quietSyncs).toBe(1);
+    expect(batching.quietSyncs).toBe(2);
+    expect(objects[2].visible).toBe(false);
+    // the item itself shown while its batch still draws it would be drawn twice: found, and hidden again with its copy
+    objects[2].visible = true;
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(2);
+    expect(objects[2].visible).toBe(false);
     expect(objects[2].userData.model.visible).toBe(false);
     for (const object of objects) {
       object.userData.lodShown = 'mid';
@@ -1194,6 +1209,42 @@ describe('Build batching: a quiet pass is skipped, and everything a sync depends
     batching.finishAll();
     batching.sync(objects);
     for (const object of objects) expect(object.userData.batchRoot).toBe(object.userData.lodTiers.mid);
+  });
+
+  // The ways the subtree a batch draws an item from changes while the version it shows does not.
+  it('follows versions attached after the item already asked for one, and a model put in place of another', () => {
+    const { scene, batching, objects } = setup(8);
+    for (const object of objects) object.userData.lodShown = 'mid'; // asked for, not there yet: drawn from the full model
+    batching.sync(objects);
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(1);
+    for (const object of objects) expect(object.userData.batchRoot).toBe(object.userData.model);
+    for (const object of objects) { // the versions arrive: a new lodTiers object, the version shown unchanged
+      const mid = new THREE.Group();
+      mid.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sharedMaterial));
+      object.add(mid);
+      object.userData.model.visible = false;
+      object.userData.lodTiers = { mid };
+    }
+    batching.sync(objects);
+    batching.finishAll();
+    expect(batching.quietSyncs).toBe(1);
+    for (const object of objects) expect(object.userData.batchRoot).toBe(object.userData.lodTiers.mid);
+    const drawsMid = scene.children.filter((child) => child.isInstancedMesh).every((mesh) => mesh.geometry === objects[0].userData.lodTiers.mid.children[0].geometry);
+    expect(drawsMid).toBe(true);
+    // a model put in place of the first one (a model recovered after a failed load), the item showing its full version
+    const { batching: second, objects: plain } = setup(8);
+    second.sync(plain);
+    second.sync(plain);
+    expect(second.quietSyncs).toBe(1);
+    const replacement = new THREE.Group();
+    replacement.add(new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), sharedMaterial));
+    plain[3].add(replacement);
+    plain[3].userData.model = replacement;
+    second.sync(plain);
+    expect(second.quietSyncs).toBe(1);
+    expect(plain[3].userData.batchRoot === replacement || plain[3].userData.batchRoot === undefined).toBe(true); // drawn from the new model, by a batch or as itself
+    expect(plain[3].userData.batchRoot).not.toBe(plain[0].userData.model);
   });
 
   it('follows an item being held back, let in, selected and let go', () => {
