@@ -99,13 +99,13 @@ function heldSalesWranglerVars(testFile) {
   return HELD_SALES_TEST_FILES.has(testFile) ? ['--var', 'HELD_SALES_ENABLED:true'] : [];
 }
 // #5910: the seller payout rule (a manual payout schedule, one free payout a month at the break-even floor, a payout sooner at the
-// provider's charge) is built behind SELLER_PAYOUT_SCHEDULE_ENABLED, which is off on the live Worker until the owner's yes. The one file
-// that takes a payout against Stripe's test mode gets the switch on its own throwaway server only (and only together with the test-mode
-// keys, which it skips without). Nothing here touches the live Worker's variable. The faked walk runs its own server
-// (e2e/fake-stripe-payout.test.mjs, through scripts/local-fake-stripe.mjs).
+// provider's charge) is behind SELLER_PAYOUT_SCHEDULE_ENABLED, which wrangler.jsonc switches on for the live Worker (the owner's own
+// merge). Every other file was written against a seller who presses Cash out, so each gets the switch off, said outright; the one file
+// that takes a payout against Stripe's test mode gets it on, on its own throwaway server (and only together with the test-mode keys,
+// which it skips without). The faked walk runs its own server (e2e/fake-stripe-payout.test.mjs, through scripts/local-fake-stripe.mjs).
 const SELLER_PAYOUT_TEST_FILES = new Set(['seller-payout-real-stripe.test.mjs']);
 function sellerPayoutWranglerVars(testFile) {
-  return SELLER_PAYOUT_TEST_FILES.has(testFile) ? ['--var', 'SELLER_PAYOUT_SCHEDULE_ENABLED:true'] : [];
+  return ['--var', SELLER_PAYOUT_TEST_FILES.has(testFile) ? 'SELLER_PAYOUT_SCHEDULE_ENABLED:true' : 'SELLER_PAYOUT_SCHEDULE_ENABLED:false'];
 }
 // #5924 (#5994): a seller spending their earnings is built behind SELLER_SPEND_EARNINGS_ENABLED, which is off on the live Worker until the
 // owner's yes. The one file that pays a cart from earnings against Stripe's test mode gets the switch on its own throwaway server only (and

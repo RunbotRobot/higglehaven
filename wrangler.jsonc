@@ -42,7 +42,19 @@
     // 0314, which makes the shipping amounts stored before it bank-side so that no shopper's total moves. Switched off by reverting
     // this line; the way back for the shipping amounts is on #5817. The test suites pin it off and the files about the model turn
     // it on themselves (vitest.config.js, e2e/run-all.mjs, the faked-Stripe walks).
-    "BANK_PRICE_MODEL_ENABLED": "true"
+    "BANK_PRICE_MODEL_ENABLED": "true",
+    // #5910: the seller payout rule. A new seller's account is put on the payment provider's manual payout schedule, so the provider
+    // no longer sends each seller a payout every day at higglehaven's cost ($2 for an account's first payout in a month, 25 cents and
+    // 0.25% a payout). A seller's balance is then paid out by higglehaven's own daily job: once a month, free, when it has reached the
+    // break-even floor ($289.06 at today's rates, worked out in worker/lib/provider-payout-charges.js, never typed). Sooner, or again
+    // in the same month, the seller pays the provider's charge, shown in dollars before they confirm. A builder turning higgles into
+    // cash follows the same rule, and the old Cash out is refused. In force while this is the string "true". Merging the change that
+    // added this line is the owner's own act (their tap on that pull request; no session merges it). After it, the owner presses
+    // "Set manual payouts for existing sellers" in the admin Payouts panel, which puts the accounts made before it on the manual
+    // schedule too. Switched off by reverting this line: the old Cash out comes back, and accounts already on the manual schedule
+    // stay on it (nothing puts them back on a daily payout), so their sellers are then paid when they press Cash out. The test suites
+    // pin it off and the files about the rule turn it on themselves (vitest.config.js, e2e/run-all.mjs, the faked-Stripe walk).
+    "SELLER_PAYOUT_SCHEDULE_ENABLED": "true"
   },
   "assets": {
     "directory": "./dist",
