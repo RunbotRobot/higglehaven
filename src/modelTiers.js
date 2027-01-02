@@ -1576,10 +1576,13 @@ export function* modelTierSteps(model, options = {}) {
     }
     if (candidate.sharesFullModel || (yield* check(fullBatches, candidate.object, 'mid', getPixels))) mid = candidate;
   }
+  // #6107: every rung was tried and failed its check (an empty ladder tries none, so it says nothing). The caller may keep
+  // that answer for this model between visits (src/world/tierMemory.js) and pass an empty ladder next time.
+  const midNone = !mid && midLadder.length > 0;
   if (!mid) mid = sharedModel(model);
   let far = yield* buildFar(model, meshes, getPixels, fullBatches, options);
   if (!far) far = mid.sharesFullModel ? sharedModel(model) : { object: mid.object.clone(true), sharesFullModel: false };
-  return { mid, far, stats: { full, mid: triangleCountOf(mid.object), far: triangleCountOf(far.object) }, slide };
+  return { mid, far, stats: { full, mid: triangleCountOf(mid.object), far: triangleCountOf(far.object) }, slide, midNone };
 }
 
 // Runs the whole job at once.

@@ -67,6 +67,27 @@ describe('the build of a product\'s versions in a viewer\'s browser (#6107)', ()
   });
 });
 
+describe('a model remembered as having no middle version (#6107)', () => {
+  it('is built without trying the middle version, and one not remembered is built as ever', async () => {
+    const { TIER_MEMORY_KEY, tierMemoryStamp } = await import('./tierMemory.js');
+    const store = { [TIER_MEMORY_KEY]: JSON.stringify({ stamp: tierMemoryStamp(), noMid: ['http://models.test/no-versions.glb'] }) };
+    vi.stubGlobal('localStorage', { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = String(value); } });
+    try {
+      const before = seen.length;
+      await loadTierScenes({ templateId: 't-6107-remembered', modelUrl: 'http://models.test/no-versions.glb', modelMidUrl: null, modelFarUrl: 'http://models.test/remembered-far.glb', // a stored far version that does not load: the product is built instead (and the key is its own)
+         dimensions: { width: 1, depth: 1, height: 1 }, color: '#888888' });
+      expect(seen.slice(before)).toHaveLength(1);
+      expect(seen[before].midFractionLadder).toEqual([]);
+      store[TIER_MEMORY_KEY] = JSON.stringify({ stamp: 'older rules', noMid: ['http://models.test/no-versions.glb'] });
+      await loadTierScenes({ templateId: 't-6107-forgotten', modelUrl: 'http://models.test/no-versions.glb', modelMidUrl: null, modelFarUrl: 'http://models.test/forgotten-far.glb', dimensions: { width: 1, depth: 1, height: 1 }, color: '#888888' });
+      expect(seen.at(-1).midFractionLadder).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.stubGlobal('fetch', globalThis.fetch);
+    }
+  });
+});
+
 // The builder itself: a budget given as a function is asked before the first slice and after every wait, with how long
 // the wait was, and each slice runs for about what it answered.
 describe('buildModelTiers with a budget that follows the wait (#6107)', () => {

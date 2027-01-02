@@ -10,6 +10,7 @@ import { activeCatalog, LANDLET_SIDE_M } from './state.js';
 import { placementUserData } from '../shop/instanceBatching.js';
 import { TIER_FULL, TIER_MID, TIER_FAR } from '../shop/lodTier.js';
 import { buildModelTiers } from '../modelTiers.js';
+import { rememberNoMid, rememberedNoMid } from './tierMemory.js';
 export { createPlacementHandle, handleHolderOf } from './placementHandle.js';
 import { applyShipDim, setShipDim } from '../shop/shipDim.js';
 import { applyCameraCutaway } from '../shop/cameraCutaway.js';
@@ -600,9 +601,12 @@ async function loadTierScenesUncached(template) {
   try {
     const full = await loadModelScene(template.modelUrl);
     stored = storedVersionsForPlacedCopy(stored, full);
-    const run = tierBuildTail.then(() => buildModelTiers(full, { nextFrame: nextAnimationFrame, frameBudgetMs: viewerTierBuildBudgetMs }));
+    // #6107: a model whose middle version failed every rung on an earlier visit goes straight to the far version (an empty ladder).
+    const noMid = rememberedNoMid(template.modelUrl);
+    const run = tierBuildTail.then(() => buildModelTiers(full, { nextFrame: nextAnimationFrame, frameBudgetMs: viewerTierBuildBudgetMs, ...(noMid ? { midFractionLadder: [] } : {}) }));
     tierBuildTail = run.catch(() => {});
     built = await run;
+    if (built.midNone) rememberNoMid(template.modelUrl);
   } catch (err) {
     failed = true;
     console.warn(`Failed to build the reduced models of "${template.templateId}", keeping its full model:`, err);

@@ -549,6 +549,22 @@ describe('every simpler version still reads as the model (#4062)', () => {
     expect(none.slide.attempts).toBeLessThanOrEqual(ladder.length);
   });
 
+  it('says when every rung of the middle version failed its check, so a browser can remember it (#6107)', () => {
+    const refuseMid = (fullBatches, object, tier) => tier !== 'mid';
+    const failed = buildModelTiersSync(multiMesh(), { tierCheck: refuseMid });
+    expect(failed.midNone).toBe(true);
+    expect(failed.mid.sharesFullModel).toBe(true); // the product stands as its full model, as before
+    // A model whose middle version passes says nothing, and neither does a caller that tried no rung.
+    expect(buildModelTiersSync(multiMesh(), { tierCheck: () => true }).midNone).toBe(false);
+    let checkedMid = 0;
+    const counting = (fullBatches, object, tier) => { if (tier === 'mid') checkedMid++; return true; };
+    const skipped = buildModelTiersSync(multiMesh(), { tierCheck: counting, midFractionLadder: [] });
+    expect(skipped.midNone).toBe(false);
+    expect(checkedMid).toBe(0); // the remembered failure costs no middle build and no middle check
+    expect(skipped.mid.sharesFullModel).toBe(true);
+    expect(skipped.far.object).toBeTruthy(); // the far version is still built
+  });
+
   it('scales the tolerance by the mesh and the model, not by the mesh alone (#4302)', () => {
     // The same strip scaled 100x on its node: same relative result.
     const small = buildModelTiersSync(openStrip());
