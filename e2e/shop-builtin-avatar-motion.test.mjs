@@ -89,8 +89,12 @@ console.log('equipped a clip-less avatar: animation source stays null, built-in 
 
 // A fresh spawn starts airborne (see shop-custom-avatar-facing-and-animation's #2043 note):
 // come down, then let the landing finish before judging walk against stand.
+// #6111: the walk once held the stick for 2.8 s and the avatar did not move (0.00 m) on a slow runner; a fixed 4.5 s wait
+// cannot tell a finished landing from one still coming down, so wait for the flight state itself at both ends.
+await page.waitForFunction(() => window.__testShopFlightState() === 'flying', null, { timeout: 30000 });
 await page.evaluate(() => window.__testToggleShopFlight());
-await page.waitForTimeout(4500);
+await page.waitForFunction(() => window.__testShopFlightState() === 'grounded', null, { timeout: 30000 });
+await page.waitForTimeout(1500);
 
 const sample = async (ms) => {
   const poses = [];
@@ -123,6 +127,7 @@ const walkLean = Math.min(...walking.map((p) => p.leanRad));
 const walkBob = range(walking.map((p) => p.z));
 const walkSway = range(walking.map((p) => p.swayRad));
 const travelled = Math.hypot(end.x - start.x, end.y - start.y);
+console.log('flight state, start and end place (#6111):', await page.evaluate(() => window.__testShopFlightState()), JSON.stringify(start), JSON.stringify(end));
 console.log('walking: lean (rad, forward is negative), bob range (m), sway range (rad), travelled (m):', walkLean.toFixed(4), walkBob.toFixed(4), walkSway.toFixed(4), travelled.toFixed(2));
 
 const pass = defaultBodyHook.flag === false && defaultBodyHook.pose === null
