@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const noop = () => {};
+// A build that runs longer than its slice pauses by asking for the next frame; this test's stand-in for a browser must answer (#6107).
+globalThis.requestAnimationFrame ??= (callback) => setTimeout(callback, 0);
 globalThis.document ??= {
   createElement: () => ({ width: 0, height: 0, getContext: () => new Proxy({}, { get: () => noop, set: () => true }) }),
 };
