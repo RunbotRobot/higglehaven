@@ -8,6 +8,8 @@ globalThis.document ??= {
   createElement: () => ({ width: 0, height: 0, getContext: () => new Proxy({}, { get: () => noop, set: () => true }) }),
 };
 // three.js reports a download's progress with a browser event that node does not have.
+// A build that runs longer than its slice pauses by asking for the next frame; this test's stand-in for a browser must answer (#6107).
+globalThis.requestAnimationFrame ??= (callback) => setTimeout(callback, 0);
 globalThis.ProgressEvent ??= class ProgressEvent { constructor(type, init) { Object.assign(this, { type }, init); } };
 const { prepareSkyLight, setSkyEnvironmentSource, createMeshForInstance, loadTierScenes, loadBatchSource, disposeObject } = await import('./models.js');
 const { releaseMetalEnvironment, mountProductEnvironmentForModel } = await import('./productEnvironment.js');

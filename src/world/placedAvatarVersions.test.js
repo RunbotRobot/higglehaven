@@ -9,6 +9,8 @@ const noop = () => {};
 globalThis.document ??= {
   createElement: () => ({ width: 0, height: 0, getContext: () => new Proxy({}, { get: () => noop, set: () => true }) }),
 };
+// A build that runs longer than its slice pauses by asking for the next frame; this test's stand-in for a browser must answer (#6107).
+globalThis.requestAnimationFrame ??= (callback) => setTimeout(callback, 0);
 globalThis.ProgressEvent ??= class ProgressEvent { constructor(type, init) { Object.assign(this, { type }, init); } };
 const { loadTierScenes, storedVersionsForPlacedCopy } = await import('./models.js');
 

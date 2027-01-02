@@ -17,6 +17,17 @@
 // doubleSided: boolean }; a model is an array of batches (one per mesh).
 
 export const FIDELITY_GRID = 64;
+// #6107: the check is a generator (the *Steps functions below) that yields after about this many triangles, so a
+// viewer's browser, which builds a product's cheaper versions in slices of a frame (src/modelTiers.js), can stop
+// between them: the whole check on an 11,000-triangle model was one step of 100 to 230 ms. The plain functions
+// run the same generators to the end, so there is one implementation and one answer.
+export const FIDELITY_SLICE_TRIANGLES = 2500;
+
+function runToEnd(job) {
+  let step = job.next();
+  while (!step.done) step = job.next();
+  return step.value;
+}
 // A simpler version must cover at least this much of what the full model covers, in every view, and may
 // cover at most this much extra (as a fraction of the full model's coverage). Mid is seen at middle
 // distance and must read as the model, holes and all; far is a few dozen triangles seen small, so it is
@@ -68,6 +79,10 @@ export function boundsOfBatches(batches) {
 // triangle only, vertices welded within a hundred-thousandth of the model's own size). A closed model has no
 // open edges; a patchwork of pieces has many, and shrinking a piece's border shrinks both numbers.
 export function surfaceStats(batches) {
+  return runToEnd(surfaceStatsSteps(batches));
+}
+
+export function* surfaceStatsSteps(batches) {
   const bounds = boundsOfBatches(batches);
   const diagonal = Math.hypot(bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1], bounds.max[2] - bounds.min[2]);
   const cell = Math.max((Number.isFinite(diagonal) ? diagonal : 0) * 1e-5, 1e-9);
@@ -80,8 +95,10 @@ export function surfaceStats(batches) {
   };
   const edges = new Map();
   let area = 0;
+  let sincePause = 0;
   for (const { positions } of batches) {
     for (let t = 0; t + 8 < positions.length; t += 9) {
+      if (++sincePause >= FIDELITY_SLICE_TRIANGLES) { sincePause = 0; yield; }
       const a = idOf(positions[t], positions[t + 1], positions[t + 2]);
       const b = idOf(positions[t + 3], positions[t + 4], positions[t + 5]);
       const c = idOf(positions[t + 6], positions[t + 7], positions[t + 8]);
@@ -108,7 +125,7 @@ export function surfaceStats(batches) {
 }
 
 // One view: the viewer is on the `sign` side of `axis`, looking along it.
-function rasterize(batches, axis, sign, bounds, grid) {
+function* rasterizeSteps(batches, axis, sign, bounds, grid) {
   const a = (axis + 1) % 3;
   const b = (axis + 2) % 3;
   const cells = new Uint8Array(grid * grid);
@@ -116,8 +133,10 @@ function rasterize(batches, axis, sign, bounds, grid) {
   const spanB = Math.max(bounds.max[b] - bounds.min[b], 1e-12);
   const scaleA = (grid - 1) / spanA;
   const scaleB = (grid - 1) / spanB;
+  let sincePause = 0;
   for (const { positions, doubleSided } of batches) {
     for (let t = 0; t + 8 < positions.length; t += 9) {
+      if (++sincePause >= FIDELITY_SLICE_TRIANGLES) { sincePause = 0; yield; }
       const ux = positions[t + 3] - positions[t];
       const uy = positions[t + 4] - positions[t + 1];
       const uz = positions[t + 5] - positions[t + 2];
@@ -152,14 +171,18 @@ function rasterize(batches, axis, sign, bounds, grid) {
 // openGrowth the length of its open edges over the full model's, plus the one grid cell of slack a model with
 // none needs. A full model that covers nothing (no triangles) is reported as faithful.
 export function silhouetteFidelity(full, tier, grid = FIDELITY_GRID) {
+  return runToEnd(silhouetteFidelitySteps(full, tier, grid));
+}
+
+export function* silhouetteFidelitySteps(full, tier, grid = FIDELITY_GRID) {
   const bounds = boundsOfBatches([...full, ...tier]); // a version that grew past the model shows as extra, not as clipped
   const views = [];
   let coverage = 1;
   let extra = 0;
   for (let axis = 0; axis < 3; axis++) {
     for (const sign of [1, -1]) {
-      const ref = rasterize(full, axis, sign, bounds, grid);
-      const got = rasterize(tier, axis, sign, bounds, grid);
+      const ref = yield* rasterizeSteps(full, axis, sign, bounds, grid);
+      const got = yield* rasterizeSteps(tier, axis, sign, bounds, grid);
       let refCount = 0;
       let both = 0;
       let only = 0;
@@ -175,8 +198,8 @@ export function silhouetteFidelity(full, tier, grid = FIDELITY_GRID) {
       extra = Math.max(extra, view.extra);
     }
   }
-  const fullSurface = surfaceStats(full);
-  const tierSurface = surfaceStats(tier);
+  const fullSurface = yield* surfaceStatsSteps(full);
+  const tierSurface = yield* surfaceStatsSteps(tier);
   const areaKept = fullSurface.area > 0 ? tierSurface.area / fullSurface.area : 1;
   const span = Math.hypot(bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1], bounds.max[2] - bounds.min[2]);
   // A closed full model has no open edges at all: any open edge on the version is then a hole it tore, measured
