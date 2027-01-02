@@ -52,7 +52,6 @@ export const BUILD_HOLD_MAX_MS = 20000;
 // after it was first seen (a layout that keeps changing under the jobs must not pin items above the triangle cap).
 export const BUILD_SETS_HOLD_MAX_MS = 3000;
 
-const scratchPosition = new THREE.Vector3();
 const scratchSetPosition = new THREE.Vector3();
 // #5692: the mid version is capped by triangles too, a set at a time, farthest first. Counting items alone
 // (MAX_MID_DETAIL_ITEMS) let a 4,000-brick wall, whose members all share one size on screen and so tie at the
@@ -112,6 +111,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
   let midTriangleCap = BUILD_MID_TRIANGLE_CAP;
   let protectNear = true; // e2e-only switch: false leaves only the selected items protected
   const items = [];
+  const records = []; // #6102: the records `items` is filled from, one a place in the list, kept between passes
   const objects = [];
   const flips = [];
   const firstFlips = []; // #5692: products taking their first version after being drawn while it loaded
@@ -292,14 +292,25 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
     objects.length = 0;
     accs.clear();
     const height = viewportHeight();
+    const fov = camera.fov;
+    const cameraX = camera.position.x;
+    const cameraY = camera.position.y;
+    const cameraZ = camera.position.z;
+    const targetX = target.x;
+    const targetY = target.y;
+    let holdWork = 0;
     let signatureHash = 0x811c9dc5; // order-sensitive hash of every item's place, size and product (#4115)
     for (const object of getMeshes()) {
       if (!hasLodTiers(object) || !object.parent) { if (object.userData.lodHeld) setHeld(object, false); continue; }
       const data = object.userData;
-      scratchPosition.setFromMatrixPosition(object.matrixWorld);
+      const world = object.matrixWorld.elements;
+      const x = world[12];
+      const y = world[13];
+      const z = world[14];
       const radiusM = radiusOf(object);
-      const px = apparentSizePx(radiusM, scratchPosition.distanceTo(camera.position), camera.fov, height);
-      const groundDistanceM = Math.hypot(scratchPosition.x - target.x, scratchPosition.y - target.y);
+      const squaredToCamera = (x - cameraX) * (x - cameraX) + (y - cameraY) * (y - cameraY) + (z - cameraZ) * (z - cameraZ);
+      const px = apparentSizePx(radiusM, Math.sqrt(squaredToCamera), fov, height);
+      const groundDistanceM = Math.sqrt((x - targetX) * (x - targetX) + (y - targetY) * (y - targetY));
       const inRing = isNearFullDetail(groundDistanceM, data.lodNear === true);
       data.lodNear = inRing;
       // #5692: the ring is for what the builder is working on, and a product too small on screen to tell from a
@@ -313,9 +324,9 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       const near = inRing && bigEnough;
       data.lodDistM = groundDistanceM;
       const selectedItem = isSelected(object);
-      signatureHash = Math.imul(signatureHash ^ Math.round(scratchPosition.x * 100), 0x01000193);
-      signatureHash = Math.imul(signatureHash ^ Math.round(scratchPosition.y * 100), 0x01000193);
-      signatureHash = Math.imul(signatureHash ^ Math.round(scratchPosition.z * 100), 0x01000193);
+      signatureHash = Math.imul(signatureHash ^ Math.round(x * 100), 0x01000193);
+      signatureHash = Math.imul(signatureHash ^ Math.round(y * 100), 0x01000193);
+      signatureHash = Math.imul(signatureHash ^ Math.round(z * 100), 0x01000193);
       signatureHash = Math.imul(signatureHash ^ Math.round(radiusM * 100), 0x01000193);
       signatureHash = Math.imul(signatureHash ^ setKeyHashOf(data), 0x01000193);
       // #5721: the ring spends the full-detail budget only on what is big enough on screen to need the full model, the
@@ -330,16 +341,25 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       const ring = protectNear && near && !selectedItem;
       const own = (protectNear && near && needsFull) || selectedItem;
       const fullTriangles = fullTrianglesOf(object);
-      items.push({
-        px,
-        protected: own,
-        selected: selectedItem,
-        ring: ring && !own, // in the ring but too small on screen to need the full model: judged like the rest, outside the mid caps
-        wanted: own ? TIER_FULL : (ring ? nextSetTier(data.lodTier, px) : nextTier(data.lodTier, px)),
-        tris: fullTriangles,
-        dist: groundDistanceM,
-        current: data.lodApplied ?? TIER_FULL,
-      });
+      // The record of this place in the list is kept between passes and written over (5,873 records a pass, four
+      // passes a second, were made and thrown away).
+      const at = objects.length;
+      let record = records[at];
+      if (record === undefined) { record = { px: 0, protected: false, selected: false, ring: false, wanted: TIER_FULL, tris: 0, dist: 0, current: TIER_FULL, acc: null }; records[at] = record; }
+      record.px = px;
+      record.protected = own;
+      record.selected = selectedItem;
+      record.ring = ring && !own; // in the ring but too small on screen to need the full model: judged like the rest, outside the mid caps
+      record.wanted = own ? TIER_FULL : (ring ? nextSetTier(data.lodTier, px) : nextTier(data.lodTier, px));
+      record.tris = fullTriangles;
+      record.dist = groundDistanceM;
+      record.current = data.lodApplied ?? TIER_FULL;
+      // The hold-back sweep below has work only for an item not seen before, held back, or still waiting for its
+      // versions; counted here, while the item's data is at hand, so a settled lándlet is not swept once more for it.
+      const tiersState = data.lodTiersState;
+      if (data.lodSeenMs === undefined || data.lodHeld || (tiersState !== 'ready' && tiersState !== 'none')) holdWork += 1;
+      record.acc = null; // what this pass finds out about its set, when it has one (below): read again by the sweeps after this one
+      items.push(record);
       objects.push(object);
       // #4115: what this pass sees of the item's set, from the members that are still placed.
       const setId = data.lodSetId;
@@ -353,13 +373,13 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
           };
           accs.set(setId, acc);
         }
+        record.acc = acc;
         acc.members.push(objects.length - 1);
-        acc.minX = Math.min(acc.minX, scratchPosition.x - radiusM); acc.maxX = Math.max(acc.maxX, scratchPosition.x + radiusM);
-        acc.minY = Math.min(acc.minY, scratchPosition.y - radiusM); acc.maxY = Math.max(acc.maxY, scratchPosition.y + radiusM);
-        acc.minZ = Math.min(acc.minZ, scratchPosition.z - radiusM); acc.maxZ = Math.max(acc.maxZ, scratchPosition.z + radiusM);
+        acc.minX = Math.min(acc.minX, x - radiusM); acc.maxX = Math.max(acc.maxX, x + radiusM);
+        acc.minY = Math.min(acc.minY, y - radiusM); acc.maxY = Math.max(acc.maxY, y + radiusM);
+        acc.minZ = Math.min(acc.minZ, z - radiusM); acc.maxZ = Math.max(acc.maxZ, z + radiusM);
         if (radiusM > acc.maxRadiusM) acc.maxRadiusM = radiusM;
-        const squared = scratchPosition.distanceToSquared(camera.position);
-        if (squared < acc.nearestSquared) acc.nearestSquared = squared;
+        if (squaredToCamera < acc.nearestSquared) acc.nearestSquared = squaredToCamera;
         acc.triangles += fullTriangles;
         if (near) acc.near = true;
         if (groundDistanceM < acc.nearestGround) acc.nearestGround = groundDistanceM;
@@ -441,20 +461,18 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
         entry.px = acc.px;
         if (acc.whole) { entry.protected = true; entry.ring = false; }
         entry.wanted = entry.protected ? TIER_FULL : nextSetTier(acc.currentTier, acc.px) // #4113: a set takes the far version only where its parts are tiny, as in Shop;
-        objects[index].userData.lodProtected = entry.protected; // not set aside for batching: only selected ones are
       }
     }
-    for (let i = 0; i < objects.length; i++) objects[i].userData.lodProtected = items[i].protected; // read by src/build/batching.js
     // The budget spends the triangle cap nearest first and does not know of sets. The selected items and the
     // sets held whole are served first (they already fit the cap together, above), then everything else by
     // its distance, so a selection is never pushed out by a wall beside it and the cap still holds for all.
     for (let i = 0; i < items.length; i++) {
-      if (items[i].selected || accs.get(objects[i].userData.lodSetId)?.whole) items[i].dist -= 1e6;
+      if (items[i].selected || items[i].acc?.whole) items[i].dist -= 1e6;
     }
     const tiers = budgetedTiers(items, undefined, undefined, fullTriangleCap, budgetReasons);
     tallyBudget(items, budgetReasons);
     for (let i = 0; i < items.length; i++) {
-      if (items[i].selected || accs.get(objects[i].userData.lodSetId)?.whole) items[i].dist += 1e6;
+      if (items[i].selected || items[i].acc?.whole) items[i].dist += 1e6;
     }
     // A set that is not held whole: the members the budget kept full stay full, as they do for a loose wall (it
     // serves the nearest first), and the part the budget cut takes the cheapest version it gave any of them, so
@@ -488,7 +506,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       if (now - (data.lodSeenMs ?? now) > BUILD_SETS_HOLD_MAX_MS) continue;
       tiers[i] = data.lodApplied ?? TIER_FULL;
     }
-    applyHoldBack(objects, items, tiers, now);
+    if (holdWork > 0) applyHoldBack(objects, items, tiers, now);
     flips.length = 0;
     firstFlips.length = 0;
     // A set whose members are not all ready to change (a versions still loading) waits, so it never shows two
