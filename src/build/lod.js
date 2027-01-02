@@ -156,6 +156,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
   // #4208: the items a finished set job has looked at. An item not in it (first load, streaming in, just pasted) has
   // not been seen by any job, so it would be judged alone and then flip when the sets arrive: it keeps what is drawn.
   let covered = new WeakSet();
+  let coverEpoch = 0; // raised whenever `covered` is started afresh: a record's memory of "covered" is for one epoch
   let justCovered = null;
   let wholeIds = new Set(); // the sets held whole at full detail last pass
   const accs = new Map(); // setId -> what this pass has found out about the members it saw
@@ -373,7 +374,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       // passes a second, were made and thrown away).
       const at = objects.length;
       let record = records[at];
-      if (record === undefined) { record = { px: 0, protected: false, selected: false, ring: false, wanted: TIER_FULL, tris: 0, dist: 0, current: TIER_FULL, acc: null }; records[at] = record; }
+      if (record === undefined) { record = { px: 0, protected: false, selected: false, ring: false, wanted: TIER_FULL, tris: 0, dist: 0, current: TIER_FULL, acc: null, tier: undefined, state: undefined, drawnWaiting: false, coveredObject: null, coveredEpoch: -1 }; records[at] = record; }
       record.px = px;
       record.protected = own;
       record.selected = selectedItem;
@@ -386,6 +387,12 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       // versions; counted here, while the item's data is at hand, so a settled lándlet is not swept once more for it.
       const tiersState = data.lodTiersState;
       if (data.lodSeenMs === undefined || data.lodHeld || (tiersState !== 'ready' && tiersState !== 'none')) holdWork += 1;
+      // #6102: what the sweeps after this one ask of every item, kept from here, where the item's data is at hand. On a
+      // settled lándlet (nothing new, held or waiting for versions: holdWork is 0) nothing changes these between this
+      // sweep and those, so they read the record and do not go back to 5,873 items' data three more times.
+      record.tier = data.lodTier;
+      record.state = tiersState;
+      record.drawnWaiting = data.lodDrawnWaiting === true;
       record.acc = null; // what this pass finds out about its set, when it has one (below): read again by the sweeps after this one
       items.push(record);
       objects.push(object);
@@ -417,6 +424,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
         if (!selectedItem && acc.currentTier === undefined) acc.currentTier = data.lodTier;
       }
     }
+    if (records.length > objects.length) records.length = objects.length; // a record remembers the item it saw covered: none is kept for a place that is gone
     // #4115: the layout stood still for a tick: work the sets out again. (The first time, at once.)
     const signature = `${objects.length}:${signatureHash >>> 0}`;
     if (setsJob && setsJob.signature !== signature) setsJob = null; // the layout changed under it: start over
@@ -530,9 +538,15 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
     // layout that keeps changing under the jobs cannot pin items at full detail past the cap for long, and on
     // the way in the #4003 hold-back still keeps what does not fit the budget undrawn.
     const judged = tiers.slice(); // what each item would be without the hold: its memory for the next pass's hysteresis
+    // (#6102: an item a job has covered stays covered until `covered` is started afresh, so the record of its place
+    // remembers it, for that item and that epoch, and the set is not asked about every item on every pass.)
     for (let i = 0; i < objects.length; i++) {
-      const data = objects[i].userData;
-      if (items[i].selected || covered.has(objects[i])) continue;
+      const record = items[i];
+      if (record.selected) continue;
+      const object = objects[i];
+      if (record.coveredObject === object && record.coveredEpoch === coverEpoch) continue;
+      if (covered.has(object)) { record.coveredObject = object; record.coveredEpoch = coverEpoch; continue; }
+      const data = object.userData;
       if (now - (data.lodSeenMs ?? now) > BUILD_SETS_HOLD_MAX_MS) continue;
       tiers[i] = data.lodApplied ?? TIER_FULL;
     }
@@ -541,19 +555,32 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
     firstFlips.length = 0;
     // A set whose members are not all ready to change (a versions still loading) waits, so it never shows two
     // versions for as long as that takes.
+    // #6102: with no hold-back work every item's versions are there (or it has none to have), so no set is blocked, no
+    // versions are asked for, and what the first sweep read of an item still stands: the two sweeps below read the
+    // record, and write to the item only what changed.
+    const settled = holdWork === 0;
     const blocked = new Set();
-    for (let i = 0; i < objects.length; i++) {
-      const state = objects[i].userData.lodTiersState;
-      const setId = objects[i].userData.lodSetId;
-      if (setId !== undefined && !items[i].selected && state !== 'ready' && state !== 'none' && tiers[i] !== TIER_FULL) blocked.add(setId);
+    if (!settled) {
+      for (let i = 0; i < objects.length; i++) {
+        const state = objects[i].userData.lodTiersState;
+        const setId = objects[i].userData.lodSetId;
+        if (setId !== undefined && !items[i].selected && state !== 'ready' && state !== 'none' && tiers[i] !== TIER_FULL) blocked.add(setId);
+      }
     }
     for (let i = 0; i < objects.length; i++) {
       const object = objects[i];
       const tier = tiers[i];
-      object.userData.lodTier = judged[i];
-      if (judged[i] !== TIER_FULL && object.userData.lodTiersState === undefined) requestTiers(object);
-      if (object.userData.lodTiersState !== 'ready') continue;
-      if (tier === (object.userData.lodApplied ?? TIER_FULL)) { if (judged[i] === tier) object.userData.lodDrawnWaiting = false; continue; } // (kept by the #4208 hold: not yet its version)
+      if (settled) {
+        const record = items[i];
+        if (record.tier !== judged[i]) object.userData.lodTier = judged[i];
+        if (record.state !== 'ready') continue;
+        if (tier === record.current) { if (judged[i] === tier && record.drawnWaiting) object.userData.lodDrawnWaiting = false; continue; } // (kept by the #4208 hold: not yet its version)
+      } else {
+        object.userData.lodTier = judged[i];
+        if (judged[i] !== TIER_FULL && object.userData.lodTiersState === undefined) requestTiers(object);
+        if (object.userData.lodTiersState !== 'ready') continue;
+        if (tier === (object.userData.lodApplied ?? TIER_FULL)) { if (judged[i] === tier) object.userData.lodDrawnWaiting = false; continue; } // (kept by the #4208 hold: not yet its version)
+      }
       // #5692: a product drawn from its own model while its versions loaded takes its version as soon as they are there,
       // as one that waited undrawn does when it is let in. Its set is still waiting for the other members' versions, and
       // waiting with it meant standing at full detail until the last of them arrived: on the fleet's lándlet the way in
@@ -632,9 +659,9 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
     setFullTriangleCap(triangles) { fullTriangleCap = triangles ?? MAX_FULL_DETAIL_TRIANGLES; },
     setProtectNear(on) { protectNear = on !== false; },
     // #4115: e2e-only switch for the grouping of loose items; the sets are worked out again on the next pass.
-    setImplicitSets(on) { implicitSets = on !== false; setsSignature = null; setsJob = null; covered = new WeakSet(); justCovered = null; },
+    setImplicitSets(on) { implicitSets = on !== false; setsSignature = null; setsJob = null; covered = new WeakSet(); coverEpoch += 1; justCovered = null; },
     setCount() { return sets.size; },
     // #4208: a new lándlet or a return to Build starts as a first load: nothing has been looked at by a set job.
-    reset() { sets = new Map(); setsSignature = null; lastSignature = null; setsJob = null; wholeIds = new Set(); covered = new WeakSet(); justCovered = null; },
+    reset() { records.length = 0; sets = new Map(); setsSignature = null; lastSignature = null; setsJob = null; wholeIds = new Set(); covered = new WeakSet(); coverEpoch += 1; justCovered = null; },
   };
 }
