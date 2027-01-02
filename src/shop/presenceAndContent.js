@@ -717,6 +717,7 @@ function lodSetsFor(entry) {
         positionOf: (object) => object.position,
         radiusOf: lodRadiusM,
         implicit: implicitSetsEnabled,
+        idOf: (object) => object.userData.instanceId, // #6117: the same names as Build gives ("One model, not a hybrid")
       }),
     };
   }

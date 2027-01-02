@@ -174,6 +174,7 @@ export function createBuildBatching({
   let seenParents = [];
   let seenProduct = []; // five entries an item: template, crop, scale, sign, calendar
   let seenShown = [];
+  const seenSet = [];
   let seenPose = new Float64Array(0); // ten numbers an item: position, quaternion, scale
   const seenParentWorld = new Map(); // parent -> its world matrix then
   let quietSyncs = 0;
@@ -216,6 +217,7 @@ export function createBuildBatching({
       if (seenProduct[at5] !== data.template || seenProduct[at5 + 1] !== data.crop || seenProduct[at5 + 2] !== data.scale
         || seenProduct[at5 + 3] !== data.isCommunitySign || seenProduct[at5 + 4] !== data.isCommunityCalendar) { dirty.push(i); continue; }
       if (seenShown[i] !== (data.lodShown ?? TIER_FULL)) { dirty.push(i); continue; }
+      if (seenSet[i] !== data.batchSet) { dirty.push(i); continue; } // #6117: its wall was given a batch of its own, or lost it
       if (seenBatched[i]) {
         if (data.batchRoot !== root || root.visible || object.visible) { dirty.push(i); continue; } // its own copy (or the item) was shown again: its group hides it
       } else if (data.batchRoot) { dirty.push(i); continue; }
@@ -254,6 +256,7 @@ export function createBuildBatching({
     seenProduct[at5 + 3] = data.isCommunitySign;
     seenProduct[at5 + 4] = data.isCommunityCalendar;
     seenShown[i] = data.lodShown ?? TIER_FULL;
+    seenSet[i] = data.batchSet;
     seenBatched[i] = slots.has(object);
     const parent = object.parent;
     seenParents[i] = parent;
@@ -278,6 +281,7 @@ export function createBuildBatching({
     seenBatched.length = count;
     seenParents.length = count;
     seenShown.length = count;
+    seenSet.length = count;
     seenProduct.length = count * 5;
     if (seenPose.length < count * 10) seenPose = new Float64Array(count * 10);
     seenParentWorld.clear();
@@ -360,7 +364,8 @@ export function createBuildBatching({
   }
 
   // The text of the key of the group an item belongs in now (its product, the version it shows, the square of ground it
-  // stands on), or null when its product is never batched. Its world matrix must be up to date.
+  // stands on, and its wall when the wall is large), or null when its product is never batched. Its world matrix must be
+  // up to date.
   function fullKeyOf(object) {
     const data = object.userData;
     const shown = data.lodShown ?? TIER_FULL;
@@ -375,9 +380,15 @@ export function createBuildBatching({
       keyCache.set(object, seen);
     }
     if (seen.key === null) return null;
-    if (seen.full === null || seen.shown !== shown || seen.cx !== cx || seen.cy !== cy) {
-      seen.shown = shown; seen.cx = cx; seen.cy = cy;
-      seen.full = `${seen.key}|${shown}|${cx},${cy}`;
+    // #6117: a large wall (userData.batchSet, written by the version pass when the sets are worked out: src/build/lod.js)
+    // has batches of its own. A set changes version as one, so cut by set a wall that changes version builds its own
+    // batches and nobody else's; cut only by product, version and square, every wall of that product in the square was
+    // taken out of one batch and put into another, and both were built again whole. An item with no such set shares
+    // the batch of its product, version and square as before.
+    const set = data.batchSet;
+    if (seen.full === null || seen.shown !== shown || seen.cx !== cx || seen.cy !== cy || seen.set !== set) {
+      seen.shown = shown; seen.cx = cx; seen.cy = cy; seen.set = set;
+      seen.full = `${seen.key}|${shown}|${cx},${cy}|${set ?? ''}`;
     }
     return seen.full;
   }

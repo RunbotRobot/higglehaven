@@ -16,7 +16,8 @@ import { setBoundingSphere } from './lodTier.js';
 // (read at once, so a shared scratch object may be returned), radiusOf(item) in metres.
 // Returns Map<setId, { members, sphere, maxMemberRadiusM, px, near }> and writes `userData.lodSetId` on
 // every member (undefined on an item that is not in a set). A bundle of one is not a set (it is decided
-// as a single item); loose sets are `auto:<n>`, a bundle's id is its groupId.
+// as a single item); a bundle's id is its groupId; a loose set is `auto:i:<the lowest id among its members>`
+// where the optional idOf(item) gives ids (#6117: the name stays while that member does), else `auto:<n>`.
 export function buildLodSets(objects, options) {
   const steps = buildLodSetsSteps(objects, options);
   for (;;) {
@@ -69,7 +70,7 @@ export function stepLodSetsJob(job, budgetMs, now = () => performance.now()) {
   return null;
 }
 
-function* buildLodSetsSteps(objects, { hasTiers, groupIdOf, templateKeyOf, positionOf, radiusOf, implicit = true }) {
+function* buildLodSetsSteps(objects, { hasTiers, groupIdOf, templateKeyOf, positionOf, radiusOf, implicit = true, idOf }) {
   const byGroup = new Map();
   const loose = [];
   const withTiers = [];
@@ -121,24 +122,37 @@ function* buildLodSetsSteps(objects, { hasTiers, groupIdOf, templateKeyOf, posit
     looseItems.push({ key, x: position.x, y: position.y, z: position.z, radiusM: radiusOf(object) });
   }
   const found = implicit ? yield* findImplicitSetsSteps(looseItems) : [];
+  // #6117: a loose set is named after its member with the lowest id, where the caller can say what an item's id
+  // is. Numbered in the order found (`auto:0`, `auto:1`, ...), every set after the one a product was moved out of
+  // took a new name, and anything kept by set (Build's batches, cut by set) would have been thrown away for
+  // walls nobody touched. Named this way a set keeps its name while that member stays in it. An item is in one
+  // set only, so two sets never share a name; without ids the number stands, and "auto:i:" never reads as one.
   for (let n = 0; n < found.length; n++) {
-    yield* addSet(`auto:${n}`, found[n].map((i) => looseObjects[i]));
+    const members = found[n].map((i) => looseObjects[i]);
+    let lowest;
+    if (idOf) {
+      for (let m = 0; m < members.length; m++) {
+        if (m % STEP_CHUNK === STEP_CHUNK - 1) yield;
+        const id = idOf(members[m]);
+        if (id !== undefined && id !== null && (lowest === undefined || String(id) < lowest)) lowest = String(id);
+      }
+    }
+    yield* addSet(lowest === undefined ? `auto:${n}` : `auto:i:${lowest}`, members);
     yield;
   }
-  // Complete: only now do the items learn their set (an item in no set has none), in chunks like the rest.
-  // lodSetsSeen: this item was looked at by a finished job, so its first version is judged with its set and
-  // not alone (Shop holds an item's version until then: a change of version is never seen).
+  // Complete: only now do the items learn their set (an item in no set has none). lodSetsSeen: this item was
+  // looked at by a finished job, so its first version is judged with its set and not alone (Shop holds an item's
+  // version until then: a change of version is never seen).
+  // #6117: written in one step, with no pause in it. It used to be cut into chunks like the rest, first every id
+  // taken away and then the new ones written, so a slice that ended in the middle left a pass judging part of a
+  // wall one by one (its ids gone, the sets not yet the new ones). It is two plain writes an item and reads
+  // nothing: thousands of items are a fraction of a millisecond.
   for (let n = 0; n < withTiers.length; n++) {
-    if (n % STEP_CHUNK === STEP_CHUNK - 1) yield;
     withTiers[n].userData.lodSetId = undefined;
     withTiers[n].userData.lodSetsSeen = true;
   }
-  let written = 0;
   for (const [setId, members] of planned) {
-    for (const object of members) {
-      object.userData.lodSetId = setId;
-      if (++written % STEP_CHUNK === 0) yield;
-    }
+    for (const object of members) object.userData.lodSetId = setId;
   }
   return sets;
 }

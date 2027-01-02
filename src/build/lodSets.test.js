@@ -9,7 +9,7 @@ const noop = () => {};
 globalThis.document ??= {
   createElement: () => ({ width: 0, height: 0, getContext: () => new Proxy({}, { get: () => noop, set: () => true }) }),
 };
-const { createBuildLod } = await import('./lod.js');
+const { createBuildLod, markBatchSets, BATCH_SET_MIN_MEMBERS } = await import('./lod.js');
 
 const templateOf = (id) => ({ templateId: id, modelUrl: '', dimensions: { width: 1, depth: 1, height: 1 } });
 
@@ -507,5 +507,70 @@ describe('The mid version is capped by triangles, a set at a time (#5692)', () =
     lod.setMidTriangleCap(1_000_000);
     tick(4);
     expect([[...tiersOf(near)], [...tiersOf(farWall)]]).toEqual([['mid'], ['mid']]);
+  });
+});
+
+// #6117: a large wall is marked for batches of its own (src/build/batching.js cuts its batches by userData.batchSet),
+// in the step that puts the new sets in use.
+describe('A large wall is marked for batches of its own (#6117)', () => {
+  it('marks every brick of a wall of 400 with its set, and leaves a wall of 100 and a lone brick unmarked', () => {
+    const big = wall('brick', 20, 20);
+    const small = wall('brick', 10, 10, { x0: 60 });
+    const lone = brick('brick', 120, 0, 0);
+    const objects = [...big, ...small, lone];
+    const { look, tick } = setup(objects);
+    look(0, -14, 3);
+    tick(3);
+    expect(BATCH_SET_MIN_MEMBERS).toBeGreaterThan(100);
+    expect(BATCH_SET_MIN_MEMBERS).toBeLessThanOrEqual(400);
+    const ids = new Set(big.map((object) => object.userData.batchSet));
+    expect(ids.size).toBe(1);
+    expect([...ids][0]).toBe(big[0].userData.lodSetId);
+    expect(big[0].userData.lodSetId).toMatch(/^auto:i:brick-/); // named after a member, so it stays while the wall does
+    for (const object of small) {
+      expect(object.userData.lodSetId).toBeDefined(); // still a set for its version
+      expect(object.userData.batchSet).toBeUndefined(); // but it shares the batch of its product
+    }
+    expect(lone.userData.batchSet).toBeUndefined();
+  });
+
+  it('keeps the mark, under the same name, when a product is placed elsewhere or taken off the wall', () => {
+    const big = wall('brick', 20, 20);
+    const objects = [...big];
+    const { look, tick, place } = setup(objects);
+    look(0, -14, 3);
+    tick(3);
+    const name = big[0].userData.batchSet;
+    expect(name).toBeDefined();
+    place([...wall('brick', 3, 3, { x0: -40 })]); // another, small wall: found before this one, it used to renumber it
+    tick(4);
+    expect(new Set(big.map((object) => object.userData.batchSet))).toEqual(new Set([name]));
+    big[399].position.set(200, 0, 0); // the last brick dragged away
+    big[399].updateMatrixWorld(true);
+    tick(4);
+    expect(big[399].userData.batchSet).toBeUndefined();
+    expect(new Set(big.slice(0, 399).map((object) => object.userData.batchSet))).toEqual(new Set([name]));
+  });
+
+  const plain = (templateId) => ({ userData: { template: { templateId } } });
+  it('counts by product: a bundle of many products, a few of each, is not marked; its one large run is', () => {
+    const bricks = Array.from({ length: 5 }, () => plain('brick'));
+    const chairs = Array.from({ length: 2 }, () => plain('chair'));
+    const members = [...bricks, ...chairs];
+    markBatchSets(members, new Map([['bundle', { members }]]), 4);
+    expect(bricks.map((object) => object.userData.batchSet)).toEqual(Array(5).fill('bundle'));
+    expect(chairs.map((object) => object.userData.batchSet)).toEqual([undefined, undefined]);
+  });
+
+  it('takes the mark away from what is no longer in a large set', () => {
+    const bricks = Array.from({ length: 6 }, () => plain('brick'));
+    markBatchSets(bricks, new Map([['a', { members: bricks }]]), 4);
+    expect(bricks.every((object) => object.userData.batchSet === 'a')).toBe(true);
+    markBatchSets(bricks, new Map([['a', { members: bricks.slice(0, 3) }]]), 4); // the set shrank below the size
+    expect(bricks.every((object) => object.userData.batchSet === undefined)).toBe(true);
+    markBatchSets(bricks, new Map([['a', { members: bricks.slice(0, 4) }]]), 4);
+    expect(bricks.map((object) => object.userData.batchSet)).toEqual(['a', 'a', 'a', 'a', undefined, undefined]);
+    markBatchSets(bricks, new Map(), 4); // a failed job gives no sets: nothing stays marked
+    expect(bricks.every((object) => object.userData.batchSet === undefined)).toBe(true);
   });
 });
