@@ -20,6 +20,28 @@ const distance = async () => {
   return Math.hypot(camera.x - target.x, camera.y - target.y, camera.z - target.z);
 };
 const undoOn = () => page.evaluate(() => !document.getElementById('undo-btn').disabled);
+// #6121: where the camera looks. A pinch and a drag on an arrow are not the one-finger rotate that re-centres the camera
+// on the selected product, so neither may move this by more than a pinch's own small pan.
+const lookAt = async () => (await page.evaluate(() => window.__testBuildCameraPose())).target;
+const lookAtMoved = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+// #6121: the camera eases to where a pinch sent it for longer than half a second (longer still on a busy machine), and
+// while it moves the arrows move on the screen. Reading an arrow's place or the camera's distance before it has come to
+// rest gave a stale place: the next finger missed the arrow, or the drag was measured against a camera still gliding
+// (the same 48 px moved the product 1.5 m, 2.3 m, or 2.4 m the other way; on main, 0.02 m and 0.17 m). So everything
+// that follows a pinch waits until two readings of the distance 150 ms apart agree, three times in a row.
+async function cameraAtRest(timeoutMs = 8000) {
+  const started = Date.now();
+  let last = await distance();
+  let still = 0;
+  while (Date.now() - started < timeoutMs) {
+    await page.waitForTimeout(150);
+    const now = await distance();
+    still = Math.abs(now - last) < 0.002 ? still + 1 : 0;
+    last = now;
+    if (still >= 3) return true;
+  }
+  return false;
+}
 const cdp = await page.context().newCDPSession(page);
 const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p) => ({ x: p.x, y: p.y, id: p.id })) });
 
@@ -59,11 +81,13 @@ async function pinch(first, second, spread = 80) {
   }
   await touch('touchEnd', []);
   await page.waitForTimeout(500);
+  check(await cameraAtRest(), 'the camera came to rest after the pinch');
 }
 
 if (aim) {
   // (a) first finger on the arrow, second on the ground.
   let beforePos = (await positions())[0]; let beforeDist = await distance(); const undoBefore = await undoOn();
+  const lookAtStart = await lookAt();
   await pinch(aim, ground);
   let afterPos = (await positions())[0]; let afterDist = await distance();
   check(Math.hypot(afterPos.x - beforePos.x, afterPos.y - beforePos.y, afterPos.z - beforePos.z) < 0.003, `(a) the product did not move (${JSON.stringify(afterPos)} from ${JSON.stringify(beforePos)})`);
@@ -78,6 +102,8 @@ if (aim) {
   check(Math.hypot(afterPos.x - beforePos.x, afterPos.y - beforePos.y, afterPos.z - beforePos.z) < 0.003, '(b) the product did not move');
   check(Math.abs(afterDist - beforeDist) > 0.05, `(b) the pinch zoomed the camera (${beforeDist.toFixed(2)} to ${afterDist.toFixed(2)})`);
   check(!(await page.evaluate(() => window.__testHandlesOffForPinch())), 'the handles are given back when the fingers lift');
+  const lookAtAfterPinches = await lookAt();
+  check(lookAtMoved(lookAtAfterPinches, lookAtStart) < 0.5, `the two pinches did not re-centre the camera on the product (it looks at ${JSON.stringify(lookAtAfterPinches)}, was ${JSON.stringify(lookAtStart)})`);
 
   // One finger on the arrow is still the axis move.
   const aim3 = (await arrowAim('Y', 1)) ?? aim;
@@ -87,7 +113,21 @@ if (aim) {
   await touch('touchEnd', []);
   await page.waitForTimeout(500);
   const after = (await positions())[0];
-  check(Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z) > 0.2, `one finger on an arrow still moves the product (${Math.hypot(after.x - before.x, after.y - before.y).toFixed(2)} m)`);
+  const lookAtAfterDrag = await lookAt();
+  check(lookAtMoved(lookAtAfterDrag, lookAtAfterPinches) < 0.01, `the camera did not re-centre during the drag on the arrow (it looks at ${JSON.stringify(lookAtAfterDrag)}, was ${JSON.stringify(lookAtAfterPinches)})`);
+  check(Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z) > 0.2, `one finger on an arrow still moves the product (${Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z).toFixed(2)} m, finger at ${JSON.stringify(aim3)}, camera ${(await distance()).toFixed(2)} m away)`);
+
+  // #6121: and one finger dragged across the ground is still the rotate that re-centres the camera on the selected product.
+  const selected = (await positions())[0];
+  await touch('touchStart', [{ ...ground, id: 1 }]);
+  for (let i = 1; i <= 8; i++) { await touch('touchMove', [{ x: ground.x - i * 6, y: ground.y, id: 1 }]); await page.waitForTimeout(30); }
+  await touch('touchEnd', []);
+  await page.waitForTimeout(600);
+  await cameraAtRest();
+  const lookAtAfterRotate = await lookAt();
+  check(Math.hypot(lookAtAfterRotate.x - selected.x, lookAtAfterRotate.y - selected.y) < 0.3, `a one-finger rotate on the ground re-centres the camera on the product (it looks at ${JSON.stringify(lookAtAfterRotate)}, the product stands at ${JSON.stringify(selected)})`);
+  const unmoved = (await positions())[0];
+  check(Math.hypot(unmoved.x - selected.x, unmoved.y - selected.y, unmoved.z - selected.z) < 0.003, 'the rotate did not move the product');
 }
 
 await finish(browser, { pass: pass && errors.length === 0, label: '#5756: two fingers pinch the camera even when one lands on a ring or an arrow', errors });
