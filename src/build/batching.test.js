@@ -371,6 +371,218 @@ describe('Build batching: a change of version dissolves (#4115)', () => {
   });
 });
 
+// #6102: a change of version used to cost three whole syncs (the one that started the fade, one while it ran, one after
+// it ended); the last two found nothing to do. With nothing waiting for room, a sync during a fade and after it is quiet.
+describe('Build batching sync while a fade runs (#6102)', () => {
+  function fading(count = 6, options = {}) {
+    const scene = new THREE.Scene();
+    let now = 1000;
+    let restored = 0;
+    const selected = new Set();
+    const batching = createBuildBatching({
+      scene, isSelected: (object) => selected.has(object), clock: () => now, reducedMotion: () => false,
+      createDissolve: () => ({ setLevel: () => {}, restore: () => { restored += 1; } }),
+      ...options,
+    });
+    const objects = Array.from({ length: count }, (_, index) => item(`q${index}`, index * 2, { withMid: true }));
+    objects.forEach((object) => scene.add(object));
+    const instanced = () => scene.children.filter((child) => child.isInstancedMesh);
+    return { scene, batching, objects, selected, instanced, tick: (ms) => { now += ms; batching.update(now); }, restoredCount: () => restored };
+  }
+  const toMid = (objects) => objects.forEach((object) => { object.userData.lodShown = 'mid'; });
+
+  it('is quiet during the fade and after its end, and the fade still ends as it did', () => {
+    const { batching, objects, instanced, tick, restoredCount } = fading();
+    batching.sync(objects);
+    toMid(objects);
+    batching.sync(objects); // the fade starts: a whole sync
+    expect(batching.fadesInFlight).toBe(1);
+    expect(batching.quietSyncs).toBe(0);
+    const meshes = instanced();
+    expect(meshes).toHaveLength(2); // the full version still drawing, the mid version coming in
+    tick(250);
+    batching.sync(objects); // the pass that falls inside the fade
+    expect(batching.quietSyncs).toBe(1);
+    expect(batching.fadesInFlight).toBe(1);
+    expect(instanced()).toEqual(meshes); // nothing built, nothing given back
+    tick(250); // the fade ends
+    expect(batching.fadesInFlight).toBe(0);
+    expect(restoredCount()).toBe(1);
+    expect(instanced()).toHaveLength(1);
+    const left = instanced()[0];
+    batching.sync(objects); // the pass after it
+    expect(batching.quietSyncs).toBe(2);
+    expect(instanced()).toEqual([left]);
+    expect(batching.counts()).toEqual({ groups: 1, items: 6, drawCalls: 1 });
+    for (const object of objects) {
+      expect(object.userData.batchRoot).toBe(object.userData.lodTiers.mid);
+      expect(object.visible).toBe(false);
+      expect(object.restsInBatch).toBe(true);
+    }
+  });
+
+  it('follows what changes during a fade: a move, a selection, a second change of version', () => {
+    const { batching, objects, selected, instanced, tick } = fading();
+    batching.sync(objects);
+    toMid(objects);
+    batching.sync(objects);
+    tick(100);
+    objects[2].position.x += 0.5; // moved with nothing selected (an undo)
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(0);
+    const m = new THREE.Matrix4();
+    const mid = instanced().find((mesh) => mesh.geometry === objects[0].userData.lodTiers.mid.children[0].geometry);
+    mid.getMatrixAt(2, m);
+    expect(m.elements[12]).toBeCloseTo(4.5);
+    tick(100);
+    selected.add(objects[4]);
+    batching.releaseNow(objects[4]);
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(0);
+    expect(batching.counts().items).toBe(5);
+    expect(objects[4].visible).toBe(true);
+    tick(100);
+    batching.sync(objects); // nothing since: quiet, mid-fade
+    expect(batching.quietSyncs).toBe(1);
+    objects.forEach((object) => { object.userData.lodShown = 'full'; }); // back to the full version before the fade has ended
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(1);
+    expect(objects[0].userData.batchRoot).toBe(objects[0].userData.model);
+    tick(1000);
+    batching.sync(objects);
+    batching.sync(objects);
+    expect(batching.fadesInFlight).toBe(0);
+    expect(batching.counts().items).toBe(5);
+    expect(instanced()).toHaveLength(1);
+  });
+
+  it('skips nothing while a change waits for room, so the change is tried again when the fade before it ends', () => {
+    const scene = new THREE.Scene();
+    let now = 1000;
+    const batching = createBuildBatching({
+      scene, isSelected: () => false, clock: () => now, reducedMotion: () => false, maxCohorts: 1,
+      createDissolve: () => ({ setLevel: () => {}, restore: () => {} }),
+    });
+    const near = Array.from({ length: 6 }, (_, index) => item(`n${index}`, index * 2, { withMid: true }));
+    const far = Array.from({ length: 6 }, (_, index) => item(`w${index}`, 32 + index * 2, { withMid: true }));
+    const objects = [...near, ...far];
+    objects.forEach((object) => scene.add(object));
+    batching.sync(objects);
+    toMid(near);
+    batching.sync(objects); // fades: the only one allowed
+    toMid(far);
+    batching.sync(objects); // waits
+    expect(batching.waitingGroups).toBe(true);
+    const quiet = batching.quietSyncs;
+    now += 100; batching.update(now);
+    batching.sync(objects);
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(quiet); // not skipped: something waits
+    now += 400; batching.update(now); // the first fade ends
+    batching.sync(objects);
+    expect(batching.quietSyncs).toBe(quiet);
+    expect(batching.fadesStarted).toBe(2); // the waiting change got its fade
+    expect(batching.waitingGroups).toBe(false);
+    batching.sync(objects); // nothing waits now: quiet, although the second fade runs
+    expect(batching.quietSyncs).toBe(quiet + 1);
+    expect(batching.fadesInFlight).toBe(1);
+  });
+});
+
+// #6102: the quiet path against the reference. Two worlds get the same random changes (versions, moves, selections,
+// items taken out and put back, time passing through fades and waits); one runs every sync in full, the other may skip.
+// After every sync what is drawn, hidden, marked and counted must be the same in both.
+describe('Build batching: a sync that may skip ends where a whole sync ends (#6102)', () => {
+  function world(quiet, options) {
+    const scene = new THREE.Scene();
+    const selected = new Set();
+    const clock = { now: 1000 };
+    const batching = createBuildBatching({
+      scene, isSelected: (object) => selected.has(object), clock: () => clock.now, reducedMotion: () => false, quiet,
+      createDissolve: () => ({ setLevel: () => {}, restore: () => {} }),
+      ...options,
+    });
+    // Three squares of ground, eight items each.
+    const all = Array.from({ length: 24 }, (_, index) => item(`r${index}`, Math.floor(index / 8) * 16 + (index % 8) * 1.5, { withMid: true }));
+    all.forEach((object) => scene.add(object));
+    return { scene, selected, clock, batching, all, placed: all.slice() };
+  }
+  function snapshot(w) {
+    const m = new THREE.Matrix4();
+    const tierOf = (object, root) => (root === undefined ? 'none' : root === object.userData.model ? 'full' : root === object.userData.lodTiers.mid ? 'mid' : 'other');
+    return {
+      counts: w.batching.counts(),
+      fades: w.batching.fadesInFlight,
+      started: w.batching.fadesStarted,
+      hard: w.batching.hardSwapCount,
+      waiting: w.batching.waitingGroups,
+      deferred: w.batching.deferredCount,
+      items: w.all.map((object) => [object.visible, object.restsInBatch === true, tierOf(object, object.userData.batchRoot), object.userData.model.visible, object.userData.lodTiers.mid.visible].join(',')),
+      meshes: w.scene.children.filter((child) => child.isInstancedMesh).map((mesh) => {
+        const rows = [];
+        for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m); rows.push(m.elements.map((value) => Math.round(value * 1000)).join(' ')); }
+        return `${mesh.geometry === w.all[0].userData.model.children[0].geometry ? 'full' : 'mid'}:${rows.join('|')}`;
+      }).sort(),
+    };
+  }
+  function random(seed) { // mulberry32
+    let a = seed >>> 0;
+    return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  // The version pass's part: an item that shows a version has that version's copy visible and the other hidden.
+  function show(object, tier) {
+    object.userData.lodShown = tier;
+    object.userData.model.visible = tier === 'full';
+    object.userData.lodTiers.mid.visible = tier === 'mid';
+  }
+  function step(w, op) {
+    const object = w.all[op.index];
+    if (op.kind === 'cell') for (let i = op.cell * 8; i < op.cell * 8 + 8; i++) show(w.all[i], op.tier);
+    else if (op.kind === 'one') show(object, op.tier);
+    else if (op.kind === 'move') object.position.x += op.by;
+    else if (op.kind === 'select') { if (w.selected.has(object)) w.selected.delete(object); else { w.selected.add(object); w.batching.releaseNow(object); } }
+    else if (op.kind === 'remove') { if (w.placed.includes(object)) { w.placed.splice(w.placed.indexOf(object), 1); w.batching.releaseNow(object); w.scene.remove(object); } else { w.scene.add(object); w.placed.push(object); } }
+    else if (op.kind === 'hold') object.userData.lodHeld = !object.userData.lodHeld;
+    w.clock.now += op.ms;
+    w.batching.update(w.clock.now);
+    w.batching.sync(w.placed);
+  }
+
+  // The second world changes versions often and lets one fade run at a time, so changes wait for room.
+  for (const [name, options, cellShare, pauses] of [
+    ['with room for every fade', {}, 0.12, [0, 100, 250, 250, 450]],
+    ['with one fade at a time, so changes wait', { maxCohorts: 1 }, 0.3, [0, 50, 100, 100, 250]],
+  ]) {
+    it(`over 400 random steps, ${name}`, () => {
+      for (const seed of [1, 2, 3, 4, 5]) {
+        const next = random(seed);
+        const reference = world(false, options);
+        const skipping = world(true, options);
+        reference.batching.sync(reference.placed);
+        skipping.batching.sync(skipping.placed);
+        for (let n = 0; n < 400; n++) {
+          const roll = next();
+          const op = { index: Math.floor(next() * 24), ms: pauses[Math.floor(next() * pauses.length)], kind: 'none' };
+          // Most steps change nothing (a pass four times a second, a change now and then), as in use.
+          if (roll < cellShare) { op.kind = 'cell'; op.cell = Math.floor(next() * 3); op.tier = next() < 0.5 ? 'mid' : 'full'; }
+          else if (roll < cellShare + 0.05) { op.kind = 'one'; op.tier = next() < 0.5 ? 'mid' : 'full'; }
+          else if (roll < cellShare + 0.10) { op.kind = 'move'; op.by = next() < 0.8 ? 0.25 : 16; }
+          else if (roll < cellShare + 0.15) op.kind = 'select';
+          else if (roll < cellShare + 0.18) op.kind = 'remove';
+          else if (roll < cellShare + 0.21) op.kind = 'hold';
+          step(reference, op);
+          step(skipping, op);
+          expect(snapshot(skipping), `seed ${seed}, step ${n}, ${JSON.stringify(op)}`).toEqual(snapshot(reference));
+        }
+        expect(reference.batching.quietSyncs).toBe(0);
+        expect(skipping.batching.quietSyncs).toBeGreaterThan(100); // and it did skip
+        expect(reference.batching.fadesStarted).toBeGreaterThan(10); // through real fades
+        if (options.maxCohorts === 1) expect(reference.batching.deferredCount).toBeGreaterThan(0); // and real waits
+      }
+    });
+  }
+});
+
 describe('Build batching: what the bounds cannot take yet waits (#4235)', () => {
   // Two squares of ground (BATCH_CELL_M is 16 m), so two groups that can change version on their own.
   function twoCells(options = {}) {
@@ -866,7 +1078,7 @@ describe('Build batching: a quiet pass is skipped, and everything a sync depends
     expect(objects[4].userData.model.visible).toBe(false);
   });
 
-  it('does not skip after an item was released, after switching off and on, or while a fade runs', () => {
+  it('does not skip after an item was released or after switching off and on, and follows a change of version', () => {
     const { batching, objects } = setup(8, { withMid: true });
     batching.sync(objects);
     batching.sync(objects);
@@ -888,12 +1100,9 @@ describe('Build batching: a quiet pass is skipped, and everything a sync depends
       object.userData.model.visible = false;
       object.userData.lodTiers.mid.visible = true;
     }
-    batching.sync(objects); // a fade starts
-    if (batching.fadesInFlight > 0) {
-      batching.sync(objects);
-      batching.sync(objects);
-      expect(batching.quietSyncs).toBe(quiet);
-    }
+    batching.sync(objects); // the change of version: a whole sync
+    expect(batching.quietSyncs).toBe(quiet);
+    expect(objects[0].userData.batchRoot).toBe(objects[0].userData.lodTiers.mid);
   });
 });
 

@@ -109,6 +109,7 @@ import { rotateMembersRigidly, bundlePivot, reseatInBounds } from './bundleRotat
 import { anglesFromQuaternion, formatRotationReadout, quaternionFromAngles, referenceOrientation, snapAxisComponent, snapDeltaToAbsolute } from './rotationReadout.js';
 import { nudgeVector, nudgeStepMeters, heightAboveFloor, NUDGE_DIRECTIONS } from './nudge.js';
 import { createBuildBatching } from './batching.js';
+import { createSyncAfterPass } from './syncAfterPass.js';
 import { createBuildLod } from './lod.js';
 import { createBuildArrival } from './arrival.js';
 import { footprintScaleAtHeight } from '../../worker/earthCurvature.js';
@@ -6283,10 +6284,12 @@ function applyEdgePanWhileDraggingProduct() {
 // #3929: identical items the builder is not working on are drawn by one instanced mesh per part
 // (src/build/batching.js); every item's own object stays in the scene and is what a tap selects.
 const buildBatching = createBuildBatching({ scene, isSelected: (mesh) => selectedMeshes.has(mesh) });
+// #6102: the sync runs on the frame after the version pass, so no frame carries both (src/build/syncAfterPass.js).
+const buildSyncAfterPass = createSyncAfterPass((objects) => buildBatching.sync(objects));
 selectedMeshes.onAdd = (mesh) => buildBatching.releaseNow(mesh);
 // #4003: items let in on the first load resolve out of fog (src/build/arrival.js).
 const buildArrival = createBuildArrival({ parent: landletElevationGroup, anchor: () => ({ x: controls.target.x, y: controls.target.y }) });
-const buildLod = createBuildLod({ camera, target: controls.target, arrival: buildArrival, getMeshes: () => productMeshes, isSelected: (mesh) => selectedMeshes.has(mesh), onTicked: (objects) => buildBatching.sync(objects) });
+const buildLod = createBuildLod({ camera, target: controls.target, arrival: buildArrival, getMeshes: () => productMeshes, isSelected: (mesh) => selectedMeshes.has(mesh), onTicked: (objects, forced) => buildSyncAfterPass.passed(objects, forced) });
 window.__testBuildBatchCounts = () => buildBatching.counts();
 window.__testBuildBatchQuietSyncs = () => buildBatching.quietSyncs; // #6096: syncs that returned at once, nothing having changed
 window.__testBuildFadesInFlight = () => buildBatching.fadesInFlight; // e2e (#4115): version dissolves running now
@@ -6434,6 +6437,7 @@ export function buildModeFrameUpdate(now) {
   applyEdgePanWhileDraggingProduct();
   applyBuildKeyboardCamera(now);
   controls.update();
+  buildSyncAfterPass.frame(); // #6102: the batching sync of the pass before, on a frame of its own
   buildLod.update(now); // #3929: what each item is drawn from, a quarter-second tick
   buildBatching.update(now); // #4115: a change of version dissolves; nothing when none is running
   buildArrival.update(); // #4003: fog and dissolve of the items just let in; nothing when none

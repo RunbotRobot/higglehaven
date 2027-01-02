@@ -103,8 +103,9 @@ function fullTrianglesOf(object) {
 
 // getMeshes(): the placed items. isSelected(mesh): whether the builder has it selected. target: the
 // orbit camera's look-at point (world space). Returns { update(now, force), counts() }.
-// onTicked(objects): called at the end of every pass with the items it considered, after any version
-// flips, so what draws them (src/build/batching.js) is brought in step in the same synchronous step.
+// onTicked(objects, forced): called at the end of every pass with the items it considered, after any version
+// flips, so what draws them (src/build/batching.js) is brought in step: at once after a forced pass, on the next
+// frame otherwise (#6102, src/build/syncAfterPass.js). The list is the pass's own and is refilled by the next pass.
 export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked = null, arrival = null, viewportHeight = () => window.innerHeight }) {
   let lastTickMs = -Infinity;
   let fullTriangleCap = MAX_FULL_DETAIL_TRIANGLES;
@@ -551,7 +552,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
         arrival.start(arriving);
       }
     }
-    onTicked?.(objects);
+    onTicked?.(objects, force);
   }
 
   // How many items are drawn in each version now (only items that have versions attached).
