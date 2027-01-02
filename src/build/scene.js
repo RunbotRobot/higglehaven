@@ -6005,13 +6005,22 @@ let activePointerCount = 0;
 // hijacks them into pinning the camera in place.
 let freeLookActive = false;
 const freeLookAnchorPosition = new THREE.Vector3();
-renderer.domElement.addEventListener('pointerdown', () => {
+// #6121: how far the finger that began this press has moved from where it landed. The check below used to compare the
+// last pointer move anywhere with the last press anywhere, so right after a new press (no move yet) it measured from
+// the gesture before, and with two fingers down it measured one finger against the other: a press that had not moved
+// at all could pass for a rotate if the camera was still easing from the gesture before.
+let rotatePress = null; // { id, x, y, moved }
+renderer.domElement.addEventListener('pointerdown', (event) => {
   activePointerCount++;
   freeLookActive = false;
   if (activePointerCount === 1) {
     pendingGestureCheck = true;
+    rotatePress = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: 0 };
   }
 });
+window.addEventListener('pointermove', (event) => {
+  if (rotatePress && event.pointerId === rotatePress.id) rotatePress.moved = Math.max(rotatePress.moved, Math.hypot(event.clientX - rotatePress.x, event.clientY - rotatePress.y));
+}, { capture: true });
 // Wheel-driven dolly never fires a pointerdown, so it needs its own
 // explicit clear — registered on window with capture so it reliably runs
 // before OrbitControls' own wheel listener (attached directly to
@@ -6080,7 +6089,13 @@ function updateTargetTween(now) {
 // there need to reach them too.
 controls.addEventListener('change', () => {
   if (pendingGestureCheck) {
-    const isRotate = controls.state === ROTATE_STATE || controls.state === TOUCH_ROTATE_STATE;
+    // #6121: a rotate is one finger (or the mouse) on the ground. A drag on a ring, an arrow or a trim handle, a drag on
+    // the product's body, and anything with a second finger down are not, whatever the camera's own controls say they
+    // are in: after a pinch that began on a handle they can be left saying "one-finger rotate", and the next drag on
+    // an arrow then re-centred the camera on the product half way through, which moved the product under the finger
+    // by anything from 2.4 m one way to 2.2 m the other for the same 48 px.
+    const handleDrag = translateControls.dragging || rotateControls.dragging || trimControls.dragging || Boolean(bodyDrag);
+    const isRotate = !handleDrag && activePointerCount <= 1 && (controls.state === ROTATE_STATE || controls.state === TOUCH_ROTATE_STATE);
     if (!isRotate) {
       pendingGestureCheck = false;
       // A pan or dolly starting right on the heels of a previous free-look
@@ -6099,9 +6114,7 @@ controls.addEventListener('change', () => {
       // happened — reusing the same threshold the click handler itself
       // uses to tell a tap from a drag — means a plain tap never triggers
       // this at all, only an actual rotate does.
-      const moved = lastPointerClientPos && pointerDownPos
-        ? Math.hypot(lastPointerClientPos.x - pointerDownPos.x, lastPointerClientPos.y - pointerDownPos.y)
-        : 0;
+      const moved = rotatePress?.moved ?? 0; // #6121: this press's own finger, from where it landed
       if (moved > CLICK_DRAG_THRESHOLD_PX) {
         pendingGestureCheck = false;
         const pivot = getSelectionPivot();
