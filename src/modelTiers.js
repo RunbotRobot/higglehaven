@@ -50,7 +50,7 @@ import {
 } from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ConvexHull } from 'three/addons/math/ConvexHull.js';
-import { silhouetteFidelity, isFaithful, FAR_HEAVIER_LIMITS } from './tierFidelity.js';
+import { silhouetteFidelitySteps, isFaithful, FAR_HEAVIER_LIMITS, FIDELITY_SLICE_TRIANGLES } from './tierFidelity.js';
 import { SKY_LIT_KEY, reflectsSky } from './skyLit.js';
 import {
   boundaryEdgeCountSteps, countTriangles, isSkinnedGeometry, simplifyGeometryOnePassSteps,
@@ -560,6 +560,15 @@ function litColorOf(mesh, getPixels) {
 // The triangles of `object`'s visible meshes in the object's own root space, as the flat batches
 // src/tierFidelity.js compares. A mesh whose material is single-sided shows only its front faces.
 export function fidelityBatches(object, getPixels = null) {
+  const job = fidelityBatchesSteps(object, getPixels);
+  let step = job.next();
+  while (!step.done) step = job.next();
+  return step.value;
+}
+
+// #6107: the same read as a generator, yielding every FIDELITY_SLICE_TRIANGLES triangles and after each mesh's colour:
+// on an 11,000-triangle model it was one step of tens of milliseconds, twice for every version judged.
+export function* fidelityBatchesSteps(object, getPixels = null) {
   object.updateWorldMatrix(true, true);
   const rootInverse = object.matrixWorld.clone().invert();
   const matrix = new Matrix4();
@@ -575,7 +584,9 @@ export function fidelityBatches(object, getPixels = null) {
     const mirrored = matrix.determinant() < 0;
     const positions = new Float32Array(Math.floor(count / 3) * 9);
     let area = 0;
+    let sincePause = 0;
     for (let t = 0; t + 2 < count; t += 3) {
+      if (++sincePause >= FIDELITY_SLICE_TRIANGLES) { sincePause = 0; yield; }
       for (let k = 0; k < 3; k++) {
         // A mirrored transform flips the winding; undo it so "front" is what the viewer sees.
         const corner = mirrored && k > 0 ? 3 - k : k;
@@ -595,12 +606,16 @@ export function fidelityBatches(object, getPixels = null) {
       area,
       color: litColorOf(mesh, getPixels), // #4111: what this mesh looks like lit, to check a version's colour
     });
+    yield; // #6107: a mesh's colour reads its texture's pixels, a step of its own
   }
   return batches;
 }
 
-function tierIsFaithful(fullBatches, object, tier, getPixels = null) {
-  return isFaithful(silhouetteFidelity(fullBatches, fidelityBatches(object, getPixels)), tier);
+// #6107: a generator, so the check is cut into steps like the rest of the job. A caller's own check
+// (options.tierCheck, the tests') may be plain and return a boolean, or a generator of its own.
+function* tierIsFaithfulSteps(fullBatches, object, tier, getPixels = null) {
+  const batches = yield* fidelityBatchesSteps(object, getPixels);
+  return isFaithful(yield* silhouetteFidelitySteps(fullBatches, batches), tier);
 }
 
 // A far version made of the model's own outline: the convex hull of its extreme points in 26 directions
@@ -1035,7 +1050,10 @@ function facingWeights(nx, ny, nz, out) {
 
 // -> { bins: [[r,g,b] | null] x 6, overall: [r,g,b] } in the same units the textures are sampled in (linear), or
 // null when no visible mesh has a texture to read.
-function facingColorTable(visible, getPixels, rootInverse, keepMetal = false) {
+// #6107: a generator, yielding every FACING_SLICE_TRIANGLES sampled triangles (up to FACING_MAX_TRIANGLES of them, each
+// sampling a texture): on an 11,000-triangle model it was one step of about 17 ms.
+const FACING_SLICE_TRIANGLES = 2500;
+function* facingColorTable(visible, getPixels, rootInverse, keepMetal = false) {
   let textured = false;
   const binSum = Array.from({ length: 6 }, () => [0, 0, 0]);
   const binArea = new Array(6).fill(0);
@@ -1062,7 +1080,9 @@ function facingColorTable(visible, getPixels, rootInverse, keepMetal = false) {
     const count = index ? index.count : position.count;
     const triangles = Math.floor(count / 3);
     const stride = Math.max(1, Math.ceil(triangles / FACING_MAX_TRIANGLES));
+    let sincePause = 0;
     for (let t = 0; t < triangles; t += stride) {
+      if (++sincePause >= FACING_SLICE_TRIANGLES) { sincePause = 0; yield; }
       const ia = index ? index.getX(t * 3) : t * 3, ib = index ? index.getX(t * 3 + 1) : t * 3 + 1, ic = index ? index.getX(t * 3 + 2) : t * 3 + 2;
       pa.fromBufferAttribute(position, ia).applyMatrix4(matrix);
       pb.fromBufferAttribute(position, ib).applyMatrix4(matrix);
@@ -1372,7 +1392,8 @@ function* buildFar(model, meshes, getPixels, fullBatches, options = {}) {
   // #5767: a model with metal in it gives its far version its own surface (see FAR_SURFACE_DEFAULT).
   const farMetal = (options.farSurface ?? FAR_SURFACE_DEFAULT) ? farSurfaceOf(visible, getPixels) : null;
   const keepMetal = !!farMetal;
-  const facing = flat ? facingColorTable(visible, getPixels, rootInverse, keepMetal) : null;
+  const facing = flat ? yield* facingColorTable(visible, getPixels, rootInverse, keepMetal) : null;
+  yield; // #6107: the set-up below is several steps of tens of milliseconds on a model of ten thousand triangles
   // #5747: a heavy reduction of a textured model also carries a small picture of each side (options.farDetail).
   let detail = null;
   for (const mesh of visible) {
@@ -1381,6 +1402,7 @@ function* buildFar(model, meshes, getPixels, fullBatches, options = {}) {
     baked.computeBoundingBox();
     fullBox.union(baked.boundingBox);
     parts.push({ geometry: baked, triangles: countTriangles(baked), volume: boxVolume(baked.boundingBox) });
+    yield;
   }
   const total = parts.reduce((sum, part) => sum + part.triangles, 0);
   if (total === 0) return sharedModel(model);
@@ -1419,15 +1441,19 @@ function* buildFar(model, meshes, getPixels, fullBatches, options = {}) {
         geometry = yield* simplifyToTarget(part.geometry, partTarget);
       }
       simplifiedParts.push(positionAndColorOnly(geometry.index ? geometry.toNonIndexed() : geometry));
+      yield;
     }
 
     const joined = mergeGeometries(simplifiedParts, false);
+    yield;
     if (!joined || countTriangles(joined) === 0) return null;
     if (facing) recolourByFacing(joined, facing);
+    yield;
     // #4111: a far version is joined triangle by triangle, so plain vertex normals made every face its own
     // flat shade: a rounded fixture read as a faceted one. Shared corners are smoothed unless the surface
     // turns sharply there (a box's edge stays an edge), as a smooth-shaded full model shows it.
     const merged = toCreasedNormals(joined, FAR_CREASE_ANGLE);
+    yield;
     fitBoundingBox(merged, fullBox);
     merged.computeBoundingBox();
     merged.computeBoundingSphere();
@@ -1437,7 +1463,7 @@ function* buildFar(model, meshes, getPixels, fullBatches, options = {}) {
     // still fails (a noisy open scan simplified to fifty triangles covered 0 to 36% of itself) is replaced
     // by the model's own outline.
     const simplified = farObject(merged, unlit, detail ? applyFacingDetail(merged, detail, fullBox) : null, farMetal);
-    return tierIsFaithful(fullBatches, simplified.object, budget === FAR_MAX_TRIANGLES ? 'far' : FAR_HEAVIER_LIMITS, getPixels) ? simplified : null;
+    return (yield* tierIsFaithfulSteps(fullBatches, simplified.object, budget === FAR_MAX_TRIANGLES ? 'far' : FAR_HEAVIER_LIMITS, getPixels)) ? simplified : null;
   };
 
   // #4111 (a person must not see the version change): the order is the cost order. The usual budget first; then the
@@ -1450,7 +1476,7 @@ function* buildFar(model, meshes, getPixels, fullBatches, options = {}) {
   if (hull && facing) recolourByFacing(hull, facing);
   if (hull) {
     const outline = farObject(hull, unlit, detail ? applyFacingDetail(hull, detail, fullBox) : null, farMetal);
-    if (tierIsFaithful(fullBatches, outline.object, 'far', getPixels)) return outline;
+    if (yield* tierIsFaithfulSteps(fullBatches, outline.object, 'far', getPixels)) return outline;
   }
   for (const step of FAR_BUDGET_STEPS) {
     if (total <= FAR_MAX_TRIANGLES) break; // the first attempt already held the whole model
@@ -1508,9 +1534,14 @@ export function* modelTierSteps(model, options = {}) {
   // #4062: every simpler version is checked against the full model (src/tierFidelity.js). A mid version
   // that fails is retried gentler (MID_FRACTION_LADDER) and ends at the model's own geometry; a far version
   // that fails falls back to the model's outline, then to the mid version.
-  const fullBatches = fidelityBatches(model, getPixels);
+  const fullBatches = yield* fidelityBatchesSteps(model, getPixels);
   // options.tierCheck(fullBatches, object, tier, getPixels) -> boolean replaces the fidelity check (tests).
-  const check = options.tierCheck ?? tierIsFaithful;
+  const customCheck = options.tierCheck;
+  const check = function* (...args) {
+    if (!customCheck) return yield* tierIsFaithfulSteps(...args);
+    const verdict = customCheck(...args);
+    return verdict && typeof verdict.next === 'function' ? yield* verdict : verdict;
+  };
   let mid = null;
   const slide = { attempts: 0, used: false };
   const midLadder = options.midFractionLadder ?? MID_FRACTION_LADDER; // #5845: a caller (scripts/render-model-tiers.mjs --mid-ladder) may try its own rungs to see what a lighter middle version would cost
@@ -1536,14 +1567,14 @@ export function* modelTierSteps(model, options = {}) {
         lastCount = count;
         // A sliding mid is rebuilt from the original geometry: it must be strictly lighter than the locked one,
         // or it is not worth having (a heavier version passes the fidelity check trivially).
-        if (count < triangleCountOf(candidate.object) && check(fullBatches, sliding.object, 'mid', getPixels)) {
+        if (count < triangleCountOf(candidate.object) && (yield* check(fullBatches, sliding.object, 'mid', getPixels))) {
           mid = sliding;
           slide.used = true;
         }
       }
       if (mid) continue;
     }
-    if (candidate.sharesFullModel || check(fullBatches, candidate.object, 'mid', getPixels)) mid = candidate;
+    if (candidate.sharesFullModel || (yield* check(fullBatches, candidate.object, 'mid', getPixels))) mid = candidate;
   }
   if (!mid) mid = sharedModel(model);
   let far = yield* buildFar(model, meshes, getPixels, fullBatches, options);

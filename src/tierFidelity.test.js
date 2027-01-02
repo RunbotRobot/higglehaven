@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { silhouetteFidelity, isFaithful, boundsOfBatches, surfaceStats, materialKindProblem, meanBatchColor, FAR_HEAVIER_LIMITS } from './tierFidelity.js';
+import { silhouetteFidelity, silhouetteFidelitySteps, surfaceStats, surfaceStatsSteps, FIDELITY_SLICE_TRIANGLES, isFaithful, boundsOfBatches, materialKindProblem, meanBatchColor, FAR_HEAVIER_LIMITS } from './tierFidelity.js';
 
 // A unit cube as twelve triangles with outward-facing (counter-clockwise from outside) windings.
 function cube(scale = 1, doubleSided = false, flip = false) {
@@ -163,5 +163,42 @@ describe('far limits (#4111)', () => {
     expect(isFaithful(report(0.87, 0.01), FAR_HEAVIER_LIMITS)).toBe(true);
     expect(isFaithful(report(0.87, 0.01), 'far')).toBe(false);
     expect(isFaithful(report(0.75, 0.01), FAR_HEAVIER_LIMITS)).toBe(false);
+  });
+});
+
+// #6107: the check is cut into steps so a viewer's browser can draw between them.
+describe('the fidelity check in steps (#6107)', () => {
+  // A ring of many small triangles, about 3 * FIDELITY_SLICE_TRIANGLES of them, single batch.
+  function ring(count, radius) {
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const b = ((i + 1) / count) * Math.PI * 2;
+      out.push(0, 0, 0, Math.cos(a) * radius, Math.sin(a) * radius, 0.1, Math.cos(b) * radius, Math.sin(b) * radius, 0.2);
+    }
+    return [{ positions: new Float32Array(out), doubleSided: true }];
+  }
+  const drive = (job) => {
+    let yields = 0;
+    let step = job.next();
+    while (!step.done) { yields++; step = job.next(); }
+    return { yields, value: step.value };
+  };
+
+  it('gives the same answer as the plain function, in many steps on a big model', () => {
+    const big = ring(FIDELITY_SLICE_TRIANGLES * 3, 1);
+    const near = ring(FIDELITY_SLICE_TRIANGLES * 3, 0.9);
+    const { yields, value } = drive(silhouetteFidelitySteps(big, near));
+    expect(value).toEqual(silhouetteFidelity(big, near));
+    // twelve views of the model and of the version, two surface reads: each is at least two steps at this size
+    expect(yields).toBeGreaterThan(24);
+  });
+
+  it('cuts a surface read into steps too, and a small model into none', () => {
+    const big = ring(FIDELITY_SLICE_TRIANGLES * 3, 1);
+    const read = drive(surfaceStatsSteps(big));
+    expect(read.value).toEqual(surfaceStats(big));
+    expect(read.yields).toBeGreaterThanOrEqual(2);
+    expect(drive(silhouetteFidelitySteps(cube(), cube())).yields).toBe(0);
   });
 });

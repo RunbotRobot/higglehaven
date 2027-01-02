@@ -19,7 +19,7 @@ import {
   textureMeanOverSurface,
 } from './modelTiers.js';
 import { boundaryEdgeCountSteps, countTriangles } from './geometrySimplify.js';
-import { fidelityBatches } from './modelTiers.js';
+import { fidelityBatches, fidelityBatchesSteps, modelTierSteps } from './modelTiers.js';
 import { silhouetteFidelity, isFaithful, FAR_HEAVIER_LIMITS } from './tierFidelity.js';
 
 // ---- Fixtures: procedural stand-ins for real uploads ----
@@ -1271,5 +1271,26 @@ describe('a far version that keeps a picture of each side (#5747)', () => {
     small.add(new THREE.Mesh(new THREE.BoxGeometry(2, 1, 1), new THREE.MeshStandardMaterial({ map: splitTexture() })));
     const light = buildModelTiersSync(small, { farDetail: true });
     if (!light.far.sharesFullModel) expect(farMesh(light).material.map ?? null).toBeNull();
+  });
+});
+
+// #6107: the fidelity read and the check are steps of the job, so a viewer's frame can fall between them.
+describe('the fidelity check as steps of the job (#6107)', () => {
+  it('fidelityBatchesSteps reads what fidelityBatches reads', () => {
+    const model = multiMesh();
+    const job = fidelityBatchesSteps(model);
+    let step = job.next();
+    while (!step.done) step = job.next();
+    expect(step.value).toEqual(fidelityBatches(model));
+  });
+
+  it('a caller\'s check may be a generator: it is driven inside the job, and its verdict counts', () => {
+    let entered = 0;
+    const accept = function* () { entered++; yield; return true; };
+    const job = modelTierSteps(multiMesh(), { tierCheck: accept });
+    let step = job.next();
+    while (!step.done) step = job.next();
+    expect(entered).toBeGreaterThan(0);
+    expect(step.value.mid).toBeTruthy();
   });
 });

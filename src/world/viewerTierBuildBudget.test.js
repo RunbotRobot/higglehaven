@@ -6,6 +6,8 @@ const noop = () => {};
 globalThis.document ??= {
   createElement: () => ({ width: 0, height: 0, getContext: () => new Proxy({}, { get: () => noop, set: () => true }) }),
 };
+// The build pauses between slices by asking for the next frame; a run that takes longer than its 2 ms slice (a cold start, a busy machine) does ask.
+globalThis.requestAnimationFrame ??= (callback) => setTimeout(callback, 0);
 globalThis.ProgressEvent ??= class ProgressEvent { constructor(type, init) { Object.assign(this, { type }, init); } };
 
 const seen = [];
