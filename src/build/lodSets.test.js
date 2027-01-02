@@ -371,6 +371,56 @@ describe('Build judges a wall as one set (#4115)', () => {
     expect(tiersOf(objects).size).toBe(1);
   });
 
+  // #6102: the pass remembers, place by place in the list, that a job has covered the item standing there, so it does
+  // not ask about every item on every pass. These are the two ways that memory could be wrong.
+  it('does not take a new item for covered because the item that stood at its place in the list was', () => {
+    const objects = wall('brick', 20, 10);
+    const { look, tick, place } = setup(objects);
+    look(0, -100, 30); // far: a brick alone, or a small wall, is on a reduced version
+    tick(6);
+    // in one step: a product is taken away near the start of the list (every later place moves down one) and a new
+    // wall arrives at its end, so each new brick stands at a place where a covered brick stood the pass before
+    objects.splice(3, 1);
+    const more = wall('brick', 6, 6, { x0: 40 });
+    place(more);
+    tick(1);
+    expect(tiersOf(more)).toEqual(new Set(['full'])); // held at what it is drawn at: no job has looked at it
+    tick(5);
+    expect(tiersOf(more).has('full')).toBe(false); // covered now, and judged
+  });
+
+  it('does not take an item for covered after the sets are started afresh', () => {
+    const objects = wall('brick', 20, 10);
+    const { lod, look, tick, place } = setup(objects);
+    look(0, -100, 30);
+    tick(6);
+    const more = wall('brick', 6, 6, { x0: 40 });
+    place(more);
+    tick(4); // covered and judged within their first seconds (a tick is 300 ms; the hold lasts 3 s)
+    const judgedFar = [...tiersOf(more)];
+    expect(judgedFar).not.toContain('full');
+    lod.setImplicitSets(true); // the sets, and what the jobs have covered, start afresh
+    look(40, -3, 1); // right up to the new wall: judged now, it would be drawn in full
+    tick(1);
+    expect([...tiersOf(more)]).toEqual(judgedFar); // but no job has covered it since: it keeps what it is drawn at
+    tick(5);
+    expect(tiersOf(more)).toEqual(new Set(['full'])); // covered again, and judged
+  });
+
+  // #6102: on a settled lándlet the pass writes to an item only what changed. The mark "drawn while its versions
+  // loaded" is one of those writes: left standing, the item's next change of version would be taken apart from its set's.
+  it('takes the drawn-while-waiting mark off an item that stands at its version, on a settled pass', () => {
+    const objects = wall('brick', 20, 10);
+    const { look, tick } = setup(objects);
+    look(0, -100, 30);
+    tick(6);
+    const applied = objects.map((object) => object.userData.lodApplied ?? 'full');
+    objects[7].userData.lodDrawnWaiting = true;
+    tick(1);
+    expect(objects[7].userData.lodDrawnWaiting).toBe(false);
+    expect(objects.map((object) => object.userData.lodApplied ?? 'full')).toEqual(applied);
+  });
+
   it('lets a held item in at the version it is drawn at, not at a version no set has judged', () => {
     const objects = wall('brick', 20, 20);
     const late = objects[objects.length - 1];
