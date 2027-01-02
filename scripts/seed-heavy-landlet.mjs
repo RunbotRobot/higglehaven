@@ -6,7 +6,7 @@
 // be measured against a lándlet as heavy as the owner's.
 //
 //   npm run build && npx wrangler dev --local     # one terminal
-//   node scripts/seed-heavy-landlet.mjs [--bricks 1650] [--course 0.5] [--no-tiers] [--mid-level 3] [--shape box] [--model file.glb [--dims w,d,h]] [--no-mixed] [--url http://127.0.0.1:8787]
+//   node scripts/seed-heavy-landlet.mjs [--bricks 1650] [--course 0.5] [--walls 1] [--no-tiers] [--mid-level 3] [--shape box] [--model file.glb [--dims w,d,h]] [--no-mixed] [--url http://127.0.0.1:8787]
 //
 // Prints one JSON line: { email, password, username, landletId, templateId, bricks }. Sign in with
 // that account (scripts/live-frame-cost.mjs --login local does it for you). Local only: it creates
@@ -176,10 +176,31 @@ for (const file of mixedFiles) {
 // lándlet the seed claims, and a second run's lándlet has another outline.
 const WIDTH = 55; const DEPTH = 3; const STEP = 0.5;
 const COURSE = Number(flag('--course', STEP));
+// #6117: --walls N lays the same count out as N walls that do not touch (2.5 m apart, far more than the 0.3 m that joins loose
+// products into one set), up to four rows of them going back from the first, so a lándlet of several sets can be measured: what
+// one wall changing version costs the others. The fourth row stands where the mixed products do, so it is used only with
+// --no-mixed. One wall (the default) is laid out exactly as before.
+const WALLS = Math.max(1, Math.floor(Number(flag('--walls', 1))));
+const GAP_COLS = 5; const ROW_PITCH = DEPTH * STEP + 2.5;
+const wallRows = Math.min(WALLS, NO_MIXED ? 4 : 3);
+const wallsPerRow = Math.ceil(WALLS / wallRows);
+const wallCols = Math.floor((WIDTH - (wallsPerRow - 1) * GAP_COLS) / wallsPerRow);
+if (wallCols < 2) {
+  console.error(`seed-heavy-landlet: --walls ${WALLS} leaves no room for a wall (${wallsPerRow} to a row); use fewer${NO_MIXED ? '' : ', or add --no-mixed for a fourth row'}.`);
+  process.exit(1);
+}
+const perWall = Math.ceil(BRICKS / WALLS);
 const items = [];
 for (let i = 0; i < BRICKS; i++) {
-  const col = i % WIDTH; const row = Math.floor(i / WIDTH) % DEPTH; const course = Math.floor(i / (WIDTH * DEPTH));
-  items.push({ landletId, templateId: brick.templateId, x: (col - WIDTH / 2) * STEP, y: 4 + row * STEP, z: 0.25 + course * COURSE });
+  if (WALLS === 1) {
+    const col = i % WIDTH; const row = Math.floor(i / WIDTH) % DEPTH; const course = Math.floor(i / (WIDTH * DEPTH));
+    items.push({ landletId, templateId: brick.templateId, x: (col - WIDTH / 2) * STEP, y: 4 + row * STEP, z: 0.25 + course * COURSE });
+    continue;
+  }
+  const wall = Math.floor(i / perWall); const j = i % perWall;
+  const col = j % wallCols; const row = Math.floor(j / wallCols) % DEPTH; const course = Math.floor(j / (wallCols * DEPTH));
+  const firstCol = (wall % wallsPerRow) * (wallCols + GAP_COLS);
+  items.push({ landletId, templateId: brick.templateId, x: (firstCol + col - WIDTH / 2) * STEP, y: 4 - Math.floor(wall / wallsPerRow) * ROW_PITCH + row * STEP, z: 0.25 + course * COURSE });
 }
 for (let i = 0; i < (NO_MIXED ? 0 : 40); i++) {
   items.push({ landletId, templateId: mixed[i % mixed.length].templateId, x: -10 + (i % 20), y: -6 - Math.floor(i / 20) * 2, z: 0 });
@@ -200,4 +221,4 @@ if (seeded?.notOnSale) {
     + 'Add PAYOUTS_REQUIRED_TO_CHARGE=false to .dev.vars and restart wrangler dev to see it (#5251).');
 }
 
-console.log(JSON.stringify({ email: builder.email, password: PASSWORD, username: builder.username, landletId, templateId: brick.templateId, brickTriangles: triangles, tiers: withTiers, bricks: BRICKS, placed, extraProducts: EXTRA_PRODUCTS }));
+console.log(JSON.stringify({ email: builder.email, password: PASSWORD, username: builder.username, landletId, templateId: brick.templateId, brickTriangles: triangles, tiers: withTiers, bricks: BRICKS, walls: WALLS, placed, extraProducts: EXTRA_PRODUCTS }));

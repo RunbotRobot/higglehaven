@@ -36,6 +36,34 @@ import { attachInstanceTiers, setInstanceLodState, setLodChildHitTestable, loadT
 
 export const BUILD_LOD_INTERVAL_MS = 250;
 export const BUILD_SETS_SLICE_MS = 2; // #4189: the part of a tick the sets' discovery may use
+// #6117: a set with at least this many placements of one product gets batches of its own (src/build/batching.js), so a
+// wall that changes version builds its own batches and leaves the other walls' alone. Smaller sets share the batch of
+// their product as before: a batch is a draw call, every frame, and a small set saves little when it changes. (What it
+// saved, twelve walls of 490: the part of a sync that builds batches went from about 12 ms to about 5 ms at phone speed,
+// for 22 batches where there were 8.)
+export const BATCH_SET_MIN_MEMBERS = 200;
+
+// Writes userData.batchSet: the set's id on every member of a large enough run of one product in one set, undefined on
+// everything else. Called in the same step that puts the new sets in use, so no pass and no batching sync sees half of
+// it. Counted by product (the template): a bundle of many products, a few of each, stays in the shared batches.
+export function markBatchSets(objects, sets, minMembers = BATCH_SET_MIN_MEMBERS) {
+  for (let i = 0; i < objects.length; i++) {
+    if (objects[i].userData.batchSet !== undefined) objects[i].userData.batchSet = undefined;
+  }
+  const counts = new Map();
+  for (const [id, set] of sets) {
+    const members = set.members;
+    if (members.length < minMembers) continue;
+    counts.clear();
+    for (let n = 0; n < members.length; n++) {
+      const product = members[n].userData.template?.templateId;
+      counts.set(product, (counts.get(product) ?? 0) + 1);
+    }
+    for (let n = 0; n < members.length; n++) {
+      if (counts.get(members[n].userData.template?.templateId) >= minMembers) members[n].userData.batchSet = id;
+    }
+  }
+}
 export const BUILD_LOD_SLICE_MS = 4; // the part of a frame one tick's attaching and flipping may use
 export const BUILD_ATTACH_REORDER_M = 1; // #6098: how far the point looked at moves before the attach queue is put in order again
 export const BUILD_ATTACH_WAIT_SHARE = 0.1; // #6098: the share of its wait a drain of the attach queue may use, when it had to wait for its turn
@@ -403,6 +431,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
           positionOf: (object) => scratchSetPosition.setFromMatrixPosition(object.matrixWorld),
           radiusOf,
           implicit: implicitSets,
+          idOf: (object) => object.userData.instanceId, // #6117: a loose wall keeps its set's name
         }),
       };
     }
@@ -410,6 +439,7 @@ export function createBuildLod({ camera, target, getMeshes, isSelected, onTicked
       const done = stepLodSetsJob(setsJob.job, BUILD_SETS_SLICE_MS);
       if (done) {
         sets = done;
+        markBatchSets(setsJob.objects, done); // #6117: with the new sets, in this step
         setsSignature = setsJob.signature;
         justCovered = setsJob.objects; // counts from the next pass: this one judged them with the sets before
         setsJob = null;

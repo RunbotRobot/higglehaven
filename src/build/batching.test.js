@@ -489,12 +489,98 @@ describe('Build batching sync while a fade runs (#6102)', () => {
   });
 });
 
+// #6117: a large wall has batches of its own (userData.batchSet, which the version pass writes), so a wall that changes
+// version builds its own batches and leaves the others' alone.
+describe('Build batching: a wall with batches of its own (#6117)', () => {
+  function twoWalls(marked) {
+    const scene = new THREE.Scene();
+    let now = 1000;
+    const batching = createBuildBatching({
+      scene, isSelected: () => false, clock: () => now, reducedMotion: () => false,
+      createDissolve: () => ({ setLevel: () => {}, restore: () => {} }),
+    });
+    // twelve items in one square of ground, taking turns: even places are one wall, odd places the other
+    const objects = Array.from({ length: 12 }, (_, index) => item(`t${index}`, index, { withMid: true }));
+    objects.forEach((object) => scene.add(object));
+    const a = objects.filter((_, index) => index % 2 === 0);
+    const b = objects.filter((_, index) => index % 2 === 1);
+    if (marked) { for (const object of a) object.userData.batchSet = 'wall-a'; for (const object of b) object.userData.batchSet = 'wall-b'; }
+    const instanced = () => scene.children.filter((child) => child.isInstancedMesh);
+    const m = new THREE.Matrix4();
+    const drawn = () => instanced().flatMap((mesh) => Array.from({ length: mesh.count }, (_, i) => { mesh.getMatrixAt(i, m); return Math.round(m.elements[12]); })).sort((x, y) => x - y);
+    const toMid = (list) => list.forEach((object) => { object.userData.lodShown = 'mid'; object.userData.model.visible = false; object.userData.lodTiers.mid.visible = true; });
+    return { scene, batching, objects, a, b, instanced, drawn, toMid, at: (ms) => { now = ms; batching.update(now); } };
+  }
+
+  it('draws each marked wall with its own batch, and unmarked walls of one product with one', () => {
+    const plain = twoWalls(false);
+    plain.batching.sync(plain.objects);
+    expect(plain.batching.counts()).toEqual({ groups: 1, items: 12, drawCalls: 1 });
+    const marked = twoWalls(true);
+    marked.batching.sync(marked.objects);
+    expect(marked.batching.counts()).toEqual({ groups: 2, items: 12, drawCalls: 2 });
+    expect(marked.drawn()).toEqual(plain.drawn()); // the same twelve, each once
+  });
+
+  it('leaves the other wall\'s batch as it is when one wall changes version', () => {
+    const w = twoWalls(true);
+    w.batching.sync(w.objects);
+    const m = new THREE.Matrix4();
+    const ofB = w.instanced().find((mesh) => { mesh.getMatrixAt(0, m); return Math.round(m.elements[12]) === 1; });
+    w.toMid(w.a);
+    w.batching.sync(w.objects);
+    w.at(2000); // the fade is over
+    w.batching.sync(w.objects);
+    expect(w.instanced()).toContain(ofB); // not built again
+    expect(ofB.count).toBe(6);
+    expect(w.batching.counts().groups).toBe(2);
+    expect(w.drawn()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    // unmarked, the same change takes wall a out of the one shared batch, which is built again without it
+    const plain = twoWalls(false);
+    plain.batching.sync(plain.objects);
+    const shared = plain.instanced()[0];
+    plain.toMid(plain.a);
+    plain.batching.sync(plain.objects);
+    plain.at(2000);
+    plain.batching.sync(plain.objects);
+    expect(plain.instanced()).not.toContain(shared);
+  });
+
+  it('gives a wall its own batch, and takes it away, at once and with no fade: the version did not change', () => {
+    const w = twoWalls(false);
+    w.batching.sync(w.objects);
+    for (const object of w.a) object.userData.batchSet = 'wall-a';
+    for (const object of w.b) object.userData.batchSet = 'wall-b';
+    w.batching.sync(w.objects);
+    expect(w.batching.partialSyncs).toBe(1); // noticed without looking at everything
+    expect(w.batching.counts()).toEqual({ groups: 2, items: 12, drawCalls: 2 });
+    expect(w.batching.fadesStarted).toBe(0);
+    expect(w.batching.fadesInFlight).toBe(0);
+    expect(w.batching.hardSwapCount).toBe(0);
+    expect(w.drawn()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    for (const object of w.objects) expect(object.visible).toBe(false); // every one still drawn by a batch, none twice
+    for (const object of w.objects) object.userData.batchSet = undefined;
+    w.batching.sync(w.objects);
+    expect(w.batching.counts()).toEqual({ groups: 1, items: 12, drawCalls: 1 });
+    expect(w.batching.fadesStarted).toBe(0);
+    expect(w.drawn()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  });
+
+  it('a marked wall of fewer than a batch\'s minimum is drawn as its own items, as any small group is', () => {
+    const w = twoWalls(false);
+    for (const object of w.objects.slice(0, 3)) object.userData.batchSet = 'tiny';
+    w.batching.sync(w.objects);
+    expect(w.batching.counts()).toEqual({ groups: 1, items: 9, drawCalls: 1 });
+    for (const object of w.objects.slice(0, 3)) expect(object.visible).toBe(true);
+  });
+});
+
 // #6102: the quiet path against the reference. Two worlds get the same random changes (versions, moves, selections,
 // items taken out and put back, time passing through fades and waits); one runs every sync in full, the other may skip.
 // After every sync what is drawn, hidden, marked and counted must be the same in both. The steps also hold items back,
 // let them arrive, change a product's size, make one a sign, turn one, switch the batching off and on and settle every fade.
 describe('Build batching: a sync that may skip ends where a whole sync ends (#6102)', () => {
-  function world(quiet, options) {
+  function world(quiet, options, size = 24) {
     const scene = new THREE.Scene();
     const selected = new Set();
     const clock = { now: 1000 };
@@ -505,7 +591,8 @@ describe('Build batching: a sync that may skip ends where a whole sync ends (#61
     });
     // Three squares of ground, eight items each, taking turns in the list (item 0 in the first square, 1 in the second,
     // 2 in the third, 3 in the first again), so that the order groups are looked at in is not simply the order of change.
-    const all = Array.from({ length: 24 }, (_, index) => item(`r${index}`, (index % 3) * 16 + Math.floor(index / 3) * 1.5, { withMid: true }));
+    // (#6117: the random worlds hold 48, closer together, so that a wall of some of them is still enough for a batch.)
+    const all = Array.from({ length: size }, (_, index) => item(`r${index}`, (index % 3) * 16 + Math.floor(index / 3) * (size > 24 ? 0.75 : 1.5), { withMid: true }));
     all.forEach((object) => scene.add(object));
     return { scene, selected, clock, batching, all, placed: all.slice() };
   }
@@ -539,7 +626,7 @@ describe('Build batching: a sync that may skip ends where a whole sync ends (#61
   }
   function step(w, op) {
     const object = w.all[op.index];
-    if (op.kind === 'cell') for (let i = op.cell; i < 24; i += 3) show(w.all[i], op.tier);
+    if (op.kind === 'cell') for (let i = op.cell; i < w.all.length; i += 3) show(w.all[i], op.tier);
     else if (op.kind === 'all') for (const each of w.all) show(each, op.tier); // every square at once: several groups change in one sync
     else if (op.kind === 'one') show(object, op.tier);
     else if (op.kind === 'move') object.position.x += op.by;
@@ -552,6 +639,10 @@ describe('Build batching: a sync that may skip ends where a whole sync ends (#61
     else if (op.kind === 'turn') object.rotation.z += 0.5;
     else if (op.kind === 'switch') w.batching.setEnabled(op.on);
     else if (op.kind === 'settle') w.batching.finishAll();
+    // #6117: a run of items becomes a wall with batches of its own, another wall's, or nobody's (the version pass's part)
+    else if (op.kind === 'set') for (let i = op.index; i < Math.min(w.all.length, op.index + op.count); i++) w.all[i].userData.batchSet = op.set;
+    // and a wall changes version as one
+    else if (op.kind === 'wall') { for (const each of w.all) if (each.userData.batchSet === op.set) show(each, op.tier); }
     w.clock.now += op.ms;
     w.batching.update(w.clock.now);
     w.batching.sync(w.placed);
@@ -586,15 +677,16 @@ describe('Build batching: a sync that may skip ends where a whole sync ends (#61
     it(`over 400 random steps, ${name}`, () => {
       let waits = 0;
       let fades = 0;
+      let ownBatches = 0;
       for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
         const next = random(seed);
-        const reference = world(false, options);
-        const skipping = world(true, options);
+        const reference = world(false, options, 48);
+        const skipping = world(true, options, 48);
         reference.batching.sync(reference.placed);
         skipping.batching.sync(skipping.placed);
         for (let n = 0; n < 400; n++) {
           const roll = next();
-          const op = { index: Math.floor(next() * 24), ms: pauses[Math.floor(next() * pauses.length)], kind: 'none' };
+          const op = { index: Math.floor(next() * 48), ms: pauses[Math.floor(next() * pauses.length)], kind: 'none' };
           // Most steps change nothing (a pass four times a second, a change now and then), as in use.
           if (roll < cellShare) { op.kind = 'cell'; op.cell = Math.floor(next() * 3); op.tier = next() < 0.5 ? 'mid' : 'full'; }
           else if (roll < cellShare + 0.05) { op.kind = 'one'; op.tier = next() < 0.5 ? 'mid' : 'full'; }
@@ -609,9 +701,14 @@ describe('Build batching: a sync that may skip ends where a whole sync ends (#61
           else if (roll < cellShare + 0.32) { op.kind = 'switch'; op.on = next() < 0.9; }
           else if (roll < cellShare + 0.33) op.kind = 'settle';
           else if (roll < cellShare + 0.39) { op.kind = 'all'; op.tier = next() < 0.5 ? 'mid' : 'full'; }
+          else if (roll < cellShare + 0.44) { op.kind = 'set'; op.count = 12 + Math.floor(next() * 24); op.set = [undefined, 's1', 's2'][Math.floor(next() * 3)]; }
+          else if (roll < cellShare + 0.50) { op.kind = 'wall'; op.set = ['s1', 's2'][Math.floor(next() * 2)]; op.tier = next() < 0.5 ? 'mid' : 'full'; }
           step(reference, op);
           step(skipping, op);
           expect(snapshot(skipping), `seed ${seed}, step ${n}, ${JSON.stringify(op)}`).toEqual(snapshot(reference));
+          // more groups than product, version and square alone would make: a wall has batches of its own
+          const shared = new Set(reference.all.filter((object) => object.restsInBatch).map((object) => `${Math.floor(object.position.x / 16)}|${object.userData.lodShown ?? 'full'}|${object.userData.scale}`));
+          if (reference.batching.counts().groups > shared.size) ownBatches += 1;
         }
         expect(reference.batching.quietSyncs).toBe(0);
         expect(skipping.batching.quietSyncs).toBeGreaterThan(60); // and it did skip
@@ -621,6 +718,7 @@ describe('Build batching: a sync that may skip ends where a whole sync ends (#61
         waits += reference.batching.deferredCount;
       }
       expect(fades).toBeGreaterThan(30); // through real fades
+      expect(ownBatches).toBeGreaterThan(200); // and with walls drawn by batches of their own most of the time
       if (options.maxCohorts === 1 || options.maxTransientMeshes) expect(waits).toBeGreaterThan(10); // and through real waits
     });
   }

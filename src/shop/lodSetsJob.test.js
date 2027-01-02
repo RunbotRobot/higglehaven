@@ -76,32 +76,66 @@ describe('set discovery in slices (#4189)', () => {
 });
 
 describe('set discovery keeps each step small and survives a bad reading (#4189)', () => {
-  it('reads at most a couple of chunks of items between two yields, even for one big set and the write-back', () => {
+  it('reads at most a couple of chunks of items between two yields, even for one big set', () => {
     const items = [];
     for (let i = 0; i < 6000; i++) items.push(item('brick', (i % 100) * 0.5, Math.floor(i / 100) * 0.25, 0));
     let reads = 0;
-    let writes = 0;
     const counting = {
       ...reading,
       positionOf: (object) => { reads += 1; return object.position; },
       radiusOf: () => { reads += 1; return 0.3; },
+      idOf: (object) => { reads += 1; return object.userData.instanceId; },
     };
-    for (const o of items) {
-      let id;
-      Object.defineProperty(o.userData, 'lodSetId', { get: () => id, set: (v) => { writes += 1; id = v; }, enumerable: true });
-    }
     const job = startLodSetsJob(items, counting);
     let worstReads = 0;
-    let worstWrites = 0;
     for (;;) {
-      reads = 0; writes = 0;
+      reads = 0;
       const next = job.steps.next();
       worstReads = Math.max(worstReads, reads);
-      worstWrites = Math.max(worstWrites, writes);
       if (next.done) break;
     }
     expect(worstReads).toBeLessThanOrEqual(4 * 256);
-    expect(worstWrites).toBeLessThanOrEqual(2 * 256);
+  });
+
+  // #6117: the ids used to be taken away and written back in chunks, so a slice could end with part of a wall
+  // holding no id (or, numbered, another wall's) while the sets in use were still the old ones, and a pass judged
+  // those products one by one. The header of lodSets.js always said "change at once"; now they do.
+  it('writes every id in the one step that ends the job: no step leaves the items half written', () => {
+    const items = [];
+    for (let i = 0; i < 6000; i++) {
+      const brick = item('brick', (i % 100) * 0.5, Math.floor(i / 100) * 0.25 + (i >= 3000 ? 40 : 0), 0);
+      brick.userData.lodSetId = 'old';
+      items.push(brick);
+    }
+    const job = startLodSetsJob(items, reading);
+    let steps = 0;
+    for (;;) {
+      const next = job.steps.next();
+      steps += 1;
+      const old = items.filter((o) => o.userData.lodSetId === 'old').length;
+      if (next.done) {
+        expect(old).toBe(0);
+        expect(items.every((o) => typeof o.userData.lodSetId === 'string' && o.userData.lodSetsSeen === true)).toBe(true);
+        break;
+      }
+      expect(old).toBe(items.length); // until the last step, not one item has been written
+      expect(items.some((o) => o.userData.lodSetsSeen)).toBe(false);
+    }
+    expect(steps).toBeGreaterThan(20); // and the rest of the job is still cut into pieces
+  });
+
+  it('the write that ends the job is short: 50,000 items in well under a frame', () => {
+    const items = [];
+    for (let i = 0; i < 50000; i++) items.push(item('brick', (i % 250) * 0.5, Math.floor(i / 250) * 0.25, 0));
+    const job = startLodSetsJob(items, reading);
+    let last = 0;
+    for (;;) {
+      const start = performance.now();
+      const next = job.steps.next();
+      last = performance.now() - start;
+      if (next.done) break;
+    }
+    expect(last).toBeLessThan(50); // about 1 ms on this machine; the bound only catches real work creeping into it
   });
 
   it('marks items as looked at only when the job completes', () => {
