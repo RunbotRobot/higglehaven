@@ -138,6 +138,7 @@ export function createBuildBatching({
   maxTriangles = BATCH_CROSSFADE_MAX_TRIANGLES,
   maxWaitMs = BATCH_CROSSFADE_MAX_WAIT_MS,
   reducedMotion = readReducedMotion,
+  quiet = true, // tests only: false runs every sync in full, the reference the quiet path is compared with
 }) {
   // key -> { members: Object3D[], roots: Object3D[], matrices: Float32Array, meshes: InstancedMesh[] }
   const groups = new Map();
@@ -163,7 +164,11 @@ export function createBuildBatching({
   // depends on (is it the same item, can it be batched, which subtree it shows, the product fields its key is made of,
   // its own position, turn and scale, where its parent stands, and that its own copy is still hidden), and returns when
   // all of it is as the last full sync left it. Anything else runs the full sync, unchanged, and is remembered afresh.
-  // A fade in flight or a change waiting for room is time's business, so nothing is skipped while either exists.
+  // A change waiting for room is time's business (it is tried again as fades end), so nothing is skipped while one waits.
+  // #6102: a fade in flight is not: with nothing waiting, a full sync during a fade or after its end finds the same
+  // groups and starts nothing, so the pass that follows a change of version is quiet again. (A fade used to cost three
+  // whole syncs, the one that started it, one while it ran and one after it ended, about 55 ms each at phone speed on
+  // 5,800 bricks, and the last two changed nothing.)
   let seenValid = false;
   let seenCount = 0;
   let seenObjects = [];
@@ -177,7 +182,7 @@ export function createBuildBatching({
   let quietSyncs = 0;
 
   function nothingChanged(objects) {
-    if (!seenValid || waiting.size > 0 || cohorts.size > 0) return false;
+    if (!quiet || !seenValid || waiting.size > 0) return false;
     const count = objects.length;
     if (count !== seenCount) return false;
     let checkedParent = null;
@@ -306,8 +311,7 @@ export function createBuildBatching({
   }
 
   function finishCohort(cohort) {
-    roomEpoch += 1;
-    seenValid = false; // a fade ended: the next sync looks at everything once more
+    roomEpoch += 1; // room may have opened: a change that waits is tried again (nothing is skipped while one waits)
     cohort.dissolve.restore();
     for (const group of cohort.leaving) dispose(group);
     cohorts.delete(cohort);
@@ -346,6 +350,14 @@ export function createBuildBatching({
         if (!eligible(object, isSelected)) continue;
         const data = object.userData;
         const shown = data.lodShown ?? TIER_FULL;
+        // #6094: only the item's own world matrix is worked out here, not its whole tree (its model and both cheaper
+        // versions, 21 objects for a brick).
+        // #6102: an item a batch draws is not visited by the scene's pass (restsInBatch), so its matrix is brought up to
+        // date here, before the square of ground it stands on is read from it (read first, an item moved across a square's
+        // edge with nothing selected stayed in the old square's group until some later whole sync), and its parts, the
+        // hidden copy it is picked by among them, are brought under that matrix when it is not the one they stand under.
+        object.updateWorldMatrix(false, false);
+        refreshRestingParts(object);
         const e = object.matrixWorld.elements;
         const cx = Math.floor(e[12] / BATCH_CELL_M);
         const cy = Math.floor(e[13] / BATCH_CELL_M);
@@ -372,11 +384,6 @@ export function createBuildBatching({
     nextWaiting = new Map();
     for (const [key, members] of [...wanted]) {
       if (members.length < minBatchSize) { wanted.delete(key); continue; }
-      // #6094: only each member's own world matrix is read below. This used to work out every member's whole tree
-      // (its model and both cheaper versions, 21 objects for a brick) on every sync, four times a second.
-      // #6102: a member a batch draws is not visited by the scene's pass (restsInBatch), so its parts, the hidden copy it
-      // is picked by among them, are brought under its matrix here when that matrix is not the one they stand under.
-      for (const member of members) { member.updateWorldMatrix(false, false); refreshRestingParts(member); }
       const roots = members.map(shownRoot);
       const attempt = waiting.get(key);
       if (attempt && attempt.epoch === roomEpoch && attempt.cohorts === cohorts.size
