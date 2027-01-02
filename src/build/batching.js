@@ -160,7 +160,8 @@ export function createBuildBatching({
   // depends on (is it the same item, can it be batched, which subtree it shows, the product fields its key is made of,
   // its own position, turn and scale, where its parent stands, and that its own copy is still hidden), and returns when
   // all of it is as the last sync left it. (Since #6102 a change no longer runs the whole sync either: see `lists` below.)
-  // A change waiting for room is time's business (it is tried again as fades end), so nothing is skipped while one waits.
+  // A change waiting for room is time's business (it is tried again as fades end), so a pass is never quiet while one
+  // waits: the groups that wait are looked at again (since #6102 only those, see `lists` below).
   // #6102: a fade in flight is not: with nothing waiting, a full sync during a fade or after its end finds the same
   // groups and starts nothing, so the pass that follows a change of version is quiet again. (A fade used to cost three
   // whole syncs, the one that started it, one while it ran and one after it ended, about 55 ms each at phone speed on
@@ -184,8 +185,8 @@ export function createBuildBatching({
   // items changed?". The items are kept filed under their group keys between syncs (`lists`), a changed item is moved
   // from the key it was filed under to the one it belongs under now, and only the groups of those keys are looked at
   // again, by the same code as before. Anything the pass cannot place item by item still runs the whole sync: another
-  // list, an item under another parent or a parent that moved, a change waiting for room, the batching switched off or
-  // on. (Run with `quiet: false`, every sync is whole: the reference the tests compare the rest with.)
+  // list, an item under another parent or a parent that moved, the batching switched off or on. While a change waits
+  // for room, the groups that wait are looked at again on every pass, with the groups of whatever else changed. (Run with `quiet: false`, every sync is whole: the reference the tests compare the rest with.)
   let lists = new Map(); // group key -> the places (ascending) in the list of the items filed under it
   let seenFull = []; // the key each item is filed under; null when under none
   let nowRoots = []; // this sync: the subtree a batch would draw each item from; null when it cannot be batched now
@@ -195,7 +196,7 @@ export function createBuildBatching({
   // The items that differ from what the last sync remembered, as places in the list: empty when nothing changed, null
   // when everything has to be looked at.
   function changes(objects) {
-    if (!quiet || !seenValid || waiting.size > 0) return null;
+    if (!quiet || !seenValid) return null;
     const count = objects.length;
     if (count !== seenCount) return null;
     dirty.length = 0;
@@ -395,7 +396,7 @@ export function createBuildBatching({
 
   function sync(objects) {
     const changed = changes(objects);
-    if (changed !== null && changed.length === 0) { quietSyncs += 1; return; }
+    if (changed !== null && changed.length === 0 && waiting.size === 0) { quietSyncs += 1; return; }
     seenValid = false;
     if (changed === null) {
       // Everything: each item filed afresh, every group looked at.
@@ -457,6 +458,13 @@ export function createBuildBatching({
       }
       while (come && c < come.length) next.push(come[c++]);
       if (next.length === 0) lists.delete(key); else lists.set(key, next);
+    }
+    // #6102: a change that waits for room is time's business: it is tried again on every pass, as fades end. Its own
+    // group and the old groups it keeps drawing are looked at again; nothing else is (the whole sync used to run on every
+    // pass while anything waited, and on the fleet's lándlet a zoom spends most of its passes waiting).
+    for (const [key, attempt] of waiting) {
+      keys.add(key);
+      for (const was of attempt.old) keys.add(was.key);
     }
     apply(objects, keys);
   }
@@ -539,9 +547,11 @@ export function createBuildBatching({
       groups.delete(key);
     }
     // Where each item was drawn until now is the map of slots as it stands: nothing has written to it yet.
-    startFade(slots, leaving, created);
+    const putBack = startFade(slots, leaving, created);
     waiting = nextWaiting;
-    if (whole || waiting.size > 0) {
+    // Everything is gone over again after a whole sync, and after one in which a change was made to wait: its new
+    // groups were taken back and the old ones put back as they were, so the groups are not the ones made above.
+    if (whole || putBack) {
       // #6096: the groups are the same groups when this sync made none, replaced none and removed none, so the map of where
       // each item is drawn is the same too: a tick on which nothing changed does not fill it again.
       if (created.length > 0 || leaving.length > 0 || slots.size === 0) {
@@ -579,6 +589,7 @@ export function createBuildBatching({
     seenValid = watched;
   }
 
+  // Returns whether any change was made to wait (its new groups taken back, the old ones put back).
   function startFade(before, leaving, created) {
     const now = clock();
     const reduced = created.length > 0 && reducedMotion();
@@ -724,13 +735,14 @@ export function createBuildBatching({
     }
     for (const group of takenBack) dispose(group);
     for (const group of leaving) if (!keep.has(group) && !restored.has(group)) dispose(group);
-    if (fadingIn.length === 0) return;
+    if (fadingIn.length === 0) return deferred.length > 0;
     // One dissolve over every incoming group: only their materials are swapped, level 0 shows none of them yet.
     const incoming = fadingIn.flatMap((group) => group.meshes);
     const dissolve = createDissolve({ traverse(visit) { for (const mesh of incoming) visit(mesh); } });
     dissolve.setLevel(0);
     cohorts.add({ dissolve, entering: fadingIn, leaving: [...keep], startMs: clock() });
     fadesStarted += 1;
+    return deferred.length > 0;
   }
 
   // Settles every fade now (a teardown, or a test that wants the end state).
